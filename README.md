@@ -4108,6 +4108,26 @@ untuk riwayat lebih panjang), win rate hanya ~25-30% (untung dari sedikit trade 
 
 Tes: 20 test baru (`tests/test_peluang.py`) -> total 379, semua lolos.
 
+### Pembaruan 2026-12-04: tampilan mudah dibaca + uji bersamaan dengan Kandidat lama
+
+**Tampilan.** Tabel default hanya 6 kolom (Kode, Status, Harga, Stop, Rugi bila kena stop %, Keyakinan); kolom teknis di balik kotak
+"Tampilkan semua kolom teknis". Klik satu baris -> kartu penjelasan bahasa sehari-hari (Kenapa muncul / Rencana / Hati-hati / Bukti uji) + chart.
+Di atas daftar ada kotak "Seberapa layak dipercaya?" yang menyebut apa adanya: hasil terbaik di uji +0,2..+0,3 R per trade, win rate 25-30%,
+bukti live belum ada. Keyakinan tetap dari tabel BUKTI (`peluang.BUKTI`) - penyajian diubah, angka dan tingkat keyakinan TIDAK.
+
+**Uji bersamaan.** Log CSV kini punya kolom `Sistem`: `Peluang` (semua tingkat keyakinan, tanpa filter tampilan) dan `Kandidat lama` (daftar
+`build_trade_candidates` yang tampil di tab Kandidat; kosong bila IHSG Bearish dan Mode Pemulihan mati - itu memang tidak ada sinyal). Kandidat
+lama memakai Stop Loss miliknya sebagai Stop Awal; targetnya diabaikan supaya KEDUA sistem dinilai dengan aturan keluar yang sama (masuk buka
+besok, stop naik mengikuti low 10 hari, maks 90 hari, biaya sama). Jurnal lama (TP/SL) tidak diubah. Log lama tanpa kolom `Sistem` dianggap Peluang.
+`bandingkan_sistem()` merangkum per sistem (N tutup, win rate + selang Wilson, rata-rata R, profit factor, total R).
+
+**Kapan boleh menyimpulkan (ditulis sebelum datanya ada):** minimal 100 trade tutup per sistem dan 3 bulan; Peluang dianggap lebih baik hanya bila rata-rata R
+lebih tinggi dan selangnya tidak mencakup nol. Bila tidak lebih baik dari Kandidat lama, tidak dipertahankan hanya karena lebih banyak nama. Pencatatan
+masih manual (unduh log tiap hari bursa); otomatisasi lewat GitHub Actions ke worksheet terpisah belum dibuat karena menyentuh Google Sheets pengguna.
+
+Tes: 27 test di `tests/test_peluang.py` (7 baru untuk penjelasan, log dua sistem, perbandingan).
+
+
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash

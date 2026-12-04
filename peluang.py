@@ -189,7 +189,7 @@ def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | N
         belum_breakout = (f"Belum: {abs(f['dist20']) * 100:.1f}% di bawah high 20 hari (Rp{f['hi20p']:,.0f})" if f["dist20"] <= 0
                           else f"Sudah: close {f['dist20'] * 100:.1f}% di atas high 20 hari (Rp{f['hi20p']:,.0f})")
         rows.append({
-            "Kode": kode, "Setup": setup, "Breakout?": belum_breakout, "Keyakinan": tingkat, "Top-5 Momentum": "Ya" if adalah_top5 else "",
+            "Kode": kode, "Setup": setup, "Breakout?": belum_breakout, "Jarak High 20h %": round(f["dist20"] * 100, 1), "Keyakinan": tingkat, "Top-5 Momentum": "Ya" if adalah_top5 else "",
             "Harga": entry, "Stop Awal": round(sl, 0), "Risiko %": round(risiko * 100, 1),
             "Risiko Lebar": "⚠️" if risiko > BATAS_RISIKO_LEBAR else "",
             "Trailing (low 10 hari)": round(f["lo10"], 0), "Lot": lot_dari_risiko(total_equity, risk_pct, entry, sl),
@@ -209,18 +209,86 @@ def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | N
     return st_, out
 
 
-# ---------------------------------------------------------------- forward test mandiri
-KOLOM_LOG = ["Tanggal Sinyal", "Kode", "Setup", "Keadaan IHSG", "Keyakinan", "Entry Acuan", "Stop Awal"]
+# ---------------------------------------------------------------- penjelasan bahasa sehari-hari
+def status_ringkas(row) -> str:
+    """Satu label pendek untuk kolom 'Status' (pengganti istilah teknis)."""
+    setup = row["Setup"]
+    jarak = row.get("Jarak High 20h %", np.nan)
+    if setup == TIPE_MOMENTUM:
+        return "🚀 Momentum terkuat"
+    if setup == TIPE_BREAKOUT:
+        return "✅ Sudah breakout"
+    if setup in (TIPE_PIVOT, TIPE_AWAL):
+        tambah = f" ({abs(float(jarak)):.1f}% lagi)" if pd.notna(jarak) else ""
+        return ("⏳ Naik dari dasar" if setup == TIPE_PIVOT else "👀 Baru naik dari dasar") + ", belum breakout" + tambah
+    return str(setup)
 
 
-def buat_log(kandidat: pd.DataFrame, status: dict) -> pd.DataFrame:
+def penjelasan_kandidat(row, keadaan: str) -> dict:
+    """Penjelasan bahasa sehari-hari untuk satu kandidat (dipakai kartu rincian). Isinya HANYA fakta dari data + bukti uji;
+    tanpa dugaan arah harga. Kunci: 'kenapa', 'rencana', 'hati_hati', 'bukti'."""
+    setup = row["Setup"]
+    harga, stop = float(row["Harga"]), float(row["Stop Awal"])
+    risiko = float(row["Risiko %"])
+    if setup == TIPE_BREAKOUT:
+        vol = row.get("Volume x", np.nan)
+        kenapa = ("Harga baru menembus puncak 20 hari terakhir" + (f", dengan volume {float(vol):.1f}x rata-rata. " if pd.notna(vol) else ". ") +
+                  f"Dalam 60 hari naik {float(row['Momentum 60h %']):+.0f}% (IHSG {float(row['Momentum 60h %']) - float(row['RS vs IHSG 60h %']):+.0f}%).")
+    elif setup == TIPE_MOMENTUM:
+        kenapa = (f"Termasuk 5 saham dengan kenaikan 60 hari terbesar ({float(row['Momentum 60h %']):+.0f}%) saat IHSG di atas MA200. "
+                  "Kenaikannya sudah berjalan; ini mengikuti tren yang ada, bukan menebak dasar.")
+    else:
+        kenapa = (f"Sudah turun dalam dari puncaknya, membentuk dasar (Rp{float(row['Pivot Low']):,.0f}) {int(row['Umur Pivot (hari)'])} hari lalu, "
+                  f"lalu naik {float(row['Naik dari Pivot %']):.0f}% darinya dan kini di atas rata-rata 20 hari. "
+                  f"Belum menembus puncak 20 hari: {abs(float(row['Jarak High 20h %'])):.1f}% lagi.")
+    rencana = (f"Masuk di harga buka hari bursa berikutnya (acuan sekarang Rp{harga:,.0f}). Pasang stop di Rp{stop:,.0f}: bila kena, "
+               f"rugi sekitar {risiko:.1f}% ditambah biaya. Setelah masuk, naikkan stop mengikuti harga terendah 10 hari terakhir "
+               f"(kini Rp{float(row['Trailing (low 10 hari)']):,.0f}); stop tidak pernah diturunkan. Tidak ada target tetap; paling lama 90 hari.")
+    peringatan = []
+    if risiko > BATAS_RISIKO_LEBAR * 100:
+        peringatan.append(f"Jarak stop {risiko:.1f}% lebar; kecilkan jumlah lot supaya rugi tetap sama.")
+    if keadaan == "BEAR":
+        peringatan.append("IHSG masih turun/datar: di uji tidak ada keunggulan pada kondisi ini.")
+    if keadaan == "REBOUND":
+        peringatan.append("Rebound IHSG baru terbentuk dan hanya ~10 episode yang bisa diuji; jika IHSG menutup di bawah pivotnya, hentikan entri baru.")
+    if float(row.get("ATR %", 0) or 0) >= 6:
+        peringatan.append(f"Gerak hariannya besar (rata-rata {float(row['ATR %']):.1f}%/hari); stop mudah tersentuh.")
+    peringatan.append("Menang hanya sekitar 25-30% dari semua trade; untung berasal dari sedikit trade yang naik besar. Rangkaian rugi 5-8 kali berturut-turut wajar.")
+    return {"kenapa": kenapa, "rencana": rencana, "hati_hati": peringatan, "bukti": str(row.get("Bukti", ""))}
+
+
+# ---------------------------------------------------------------- forward test mandiri (dua sistem diuji bersama)
+SISTEM_PELUANG = "Peluang"
+SISTEM_KANDIDAT = "Kandidat lama"
+KOLOM_LOG_WAJIB = ["Tanggal Sinyal", "Kode", "Setup", "Keadaan IHSG", "Keyakinan", "Entry Acuan", "Stop Awal"]  # log lama (tanpa 'Sistem')
+KOLOM_LOG = ["Tanggal Sinyal", "Sistem"] + KOLOM_LOG_WAJIB[1:]
+
+
+def buat_log(kandidat: pd.DataFrame, status: dict, sistem: str = SISTEM_PELUANG) -> pd.DataFrame:
     """Baris log (untuk diunduh & disimpan user). Satu baris per kandidat, tanggal sinyal = tanggal data bar terakhir saham."""
     if kandidat is None or kandidat.empty:
         return pd.DataFrame(columns=KOLOM_LOG)
     return pd.DataFrame({
-        "Tanggal Sinyal": pd.to_datetime(kandidat["Tgl Data"]).dt.strftime("%Y-%m-%d"), "Kode": kandidat["Kode"], "Setup": kandidat["Setup"],
-        "Keadaan IHSG": status.get("keadaan", "TANPA DATA"), "Keyakinan": kandidat["Keyakinan"], "Entry Acuan": kandidat["Harga"],
-        "Stop Awal": kandidat["Stop Awal"]})[KOLOM_LOG]
+        "Tanggal Sinyal": pd.to_datetime(kandidat["Tgl Data"]).dt.strftime("%Y-%m-%d"), "Sistem": sistem, "Kode": kandidat["Kode"],
+        "Setup": kandidat["Setup"], "Keadaan IHSG": status.get("keadaan", "TANPA DATA"), "Keyakinan": kandidat["Keyakinan"],
+        "Entry Acuan": kandidat["Harga"], "Stop Awal": kandidat["Stop Awal"]})[KOLOM_LOG]
+
+
+def buat_log_kandidat_lama(cands: pd.DataFrame, status: dict, price_data: dict) -> pd.DataFrame:
+    """Log untuk daftar Kandidat Swing LAMA (kolom Saham/Entry/Stop Loss dari build_trade_candidates) supaya diuji dengan aturan keluar
+    yang SAMA (stop awal + trailing low 10 hari, tanpa target). Stop Awal = Stop Loss milik sistem lama. Tanggal sinyal = bar terakhir
+    saham. Daftar yang kosong (mis. IHSG Bearish dan Mode Pemulihan mati) = tidak ada baris: memang tidak ada sinyal."""
+    if cands is None or cands.empty:
+        return pd.DataFrame(columns=KOLOM_LOG)
+    rows = []
+    for _, r in cands.iterrows():
+        df = (price_data or {}).get(str(r["Saham"]))
+        if df is None or df.empty:
+            continue
+        rows.append({"Tanggal Sinyal": pd.Timestamp(df.index[-1]).strftime("%Y-%m-%d"), "Sistem": SISTEM_KANDIDAT, "Kode": r["Saham"],
+                     "Setup": "Swing lama (breakout + RR)", "Keadaan IHSG": status.get("keadaan", "TANPA DATA"), "Keyakinan": "-",
+                     "Entry Acuan": float(r["Entry"]), "Stop Awal": float(r["Stop Loss"])})
+    return pd.DataFrame(rows, columns=KOLOM_LOG)
 
 
 def simulasi_posisi(df: pd.DataFrame, tgl_sinyal, stop: float, maks_hari: int = MAKS_HARI, biaya: float = BIAYA_PP, selip: float = SELIP) -> dict:
@@ -258,24 +326,48 @@ def simulasi_posisi(df: pd.DataFrame, tgl_sinyal, stop: float, maks_hari: int = 
             "pct": bersih * 100.0, "R": bersih / (ru / entry), "stop_kini": sl}
 
 
+def _ringkas(t: pd.DataFrame, n_open: int) -> dict:
+    n = len(t); menang = int((t["pct"] > 0).sum()) if n else 0
+    lo, hi = wilson(menang, n)
+    w = t.loc[t["pct"] > 0, "pct"].sum(); ls = -t.loc[t["pct"] <= 0, "pct"].sum()
+    return {"N Tutup": n, "N Open": n_open, "Win Rate %": round(menang / n * 100, 1) if n else np.nan,
+            "WR CI Bawah %": round(lo * 100, 0) if n else np.nan, "WR CI Atas %": round(hi * 100, 0) if n else np.nan,
+            "Rata2 %": round(float(t["pct"].mean()), 2) if n else np.nan, "Median %": round(float(t["pct"].median()), 2) if n else np.nan,
+            "Rata2 R": round(float(t["R"].mean()), 2) if n else np.nan,
+            "Profit Factor": (round(w / ls, 2) if ls > 0 else (np.inf if w > 0 else np.nan)) if n else np.nan, "Status Data": status_data(n)}
+
+
 def evaluasi_log(log_df: pd.DataFrame, price_data: dict, **kw) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(rincian per kandidat, ringkasan per Setup x Keadaan IHSG). Ringkasan hanya memakai posisi TUTUP; OPEN dihitung terpisah."""
+    """(rincian per kandidat, ringkasan per Sistem x Setup x Keadaan IHSG). Log lama tanpa kolom 'Sistem' dianggap sistem Peluang.
+    Ringkasan hanya memakai posisi TUTUP; OPEN dihitung terpisah."""
     if log_df is None or log_df.empty:
         return pd.DataFrame(), pd.DataFrame()
+    log_df = log_df.copy()
+    if "Sistem" not in log_df.columns:
+        log_df["Sistem"] = SISTEM_PELUANG
+    log_df["Sistem"] = log_df["Sistem"].fillna(SISTEM_PELUANG)
     rows = []
     for _, r in log_df.iterrows():
         res = simulasi_posisi((price_data or {}).get(str(r["Kode"])), r["Tanggal Sinyal"], float(r["Stop Awal"]), **kw)
         rows.append({**{k: r[k] for k in KOLOM_LOG if k in r.index}, **res})
     det = pd.DataFrame(rows)
+    for kol in ("pct", "R"):
+        if kol not in det.columns:  # semua posisi BELUM MASUK / TANPA DATA
+            det[kol] = np.nan
     ring = []
-    for (setup, ke), g in det.groupby(["Setup", "Keadaan IHSG"]):
-        t = g[g["status"] == "TUTUP"]
-        n = len(t); menang = int((t["pct"] > 0).sum()) if n else 0
-        lo, hi = wilson(menang, n)
-        w = t.loc[t["pct"] > 0, "pct"].sum(); ls = -t.loc[t["pct"] <= 0, "pct"].sum()
-        ring.append({"Setup": setup, "Keadaan IHSG": ke, "N Tutup": n, "N Open": int((g["status"] == "OPEN").sum()),
-                     "Win Rate %": round(menang / n * 100, 1) if n else np.nan, "WR CI Bawah %": round(lo * 100, 0) if n else np.nan,
-                     "WR CI Atas %": round(hi * 100, 0) if n else np.nan, "Rata2 %": round(float(t["pct"].mean()), 2) if n else np.nan,
-                     "Median %": round(float(t["pct"].median()), 2) if n else np.nan, "Rata2 R": round(float(t["R"].mean()), 2) if n else np.nan,
-                     "Profit Factor": (round(w / ls, 2) if ls > 0 else (np.inf if w > 0 else np.nan)) if n else np.nan, "Status Data": status_data(n)})
+    for (sistem, setup, ke), g in det.groupby(["Sistem", "Setup", "Keadaan IHSG"]):
+        ring.append({"Sistem": sistem, "Setup": setup, "Keadaan IHSG": ke,
+                     **_ringkas(g[g["status"] == "TUTUP"], int((g["status"] == "OPEN").sum()))})
     return det, pd.DataFrame(ring)
+
+
+def bandingkan_sistem(det: pd.DataFrame) -> pd.DataFrame:
+    """Satu baris per Sistem (semua setup/keadaan digabung) + selisih rata-rata R. Hanya angka; tidak menyatakan pemenang bila N kecil
+    (kolom 'Status Data' dari scorecard.status_data). Dua sistem dinilai pada aturan keluar yang sama sehingga adil dibandingkan."""
+    if det is None or det.empty or "Sistem" not in det.columns:
+        return pd.DataFrame()
+    rows = []
+    for sistem, g in det.groupby("Sistem"):
+        rows.append({"Sistem": sistem, "N Sinyal": len(g), "Total R": round(float(g.loc[g["status"] == "TUTUP", "R"].sum()), 2),
+                     **_ringkas(g[g["status"] == "TUTUP"], int((g["status"] == "OPEN").sum()))})
+    return pd.DataFrame(rows).sort_values("Sistem").reset_index(drop=True)

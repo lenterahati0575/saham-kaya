@@ -199,3 +199,72 @@ class TestSimulasi:
         r = ring.iloc[0]
         assert r["N Tutup"] == 2 and r["Win Rate %"] == 50.0 and r["Status Data"].startswith("Belum cukup") and 0 <= r["WR CI Bawah %"] < 50 < r["WR CI Atas %"] <= 100
         assert pl.evaluasi_log(pd.DataFrame(), {})[0].empty
+
+
+class TestBacaDanUjiBersama:
+    """Penjelasan bahasa sehari-hari + log dua sistem (Peluang vs Kandidat lama) pada aturan keluar yang sama."""
+
+    def _tabel(self, ihsg):
+        return pl.cari_kandidat({"BRK": _saham_breakout(), "PVT": _saham_pivot()}, ihsg)
+
+    def test_status_ringkas_per_setup(self):
+        st, t = self._tabel(_ihsg_rebound())
+        s = {r["Kode"]: pl.status_ringkas(r) for _, r in t.iterrows()}
+        assert "breakout" in s["BRK"].lower() and s["BRK"].startswith("✅")
+        assert "belum breakout" in s["PVT"] and "% lagi" in s["PVT"]
+
+    def test_penjelasan_memuat_angka_dan_tanpa_target(self):
+        st, t = self._tabel(_ihsg_rebound())
+        for _, r in t.iterrows():
+            p = pl.penjelasan_kandidat(r, st["keadaan"])
+            assert set(p) == {"kenapa", "rencana", "hati_hati", "bukti"}
+            assert f"{r['Stop Awal']:,.0f}" in p["rencana"] and "Tidak ada target tetap" in p["rencana"]
+            assert any("25-30%" in x for x in p["hati_hati"])
+            assert "nan" not in (p["kenapa"] + p["rencana"]).lower()
+        pv = t[t["Kode"] == "PVT"].iloc[0]
+        assert any("Rebound" in x for x in pl.penjelasan_kandidat(pv, "REBOUND")["hati_hati"])
+        assert any("tidak ada keunggulan" in x for x in pl.penjelasan_kandidat(pv, "BEAR")["hati_hati"])
+
+    def test_log_ada_kolom_sistem(self):
+        st, t = self._tabel(_ihsg_rebound())
+        lg = pl.buat_log(t, st)
+        assert list(lg.columns) == pl.KOLOM_LOG and set(lg["Sistem"]) == {pl.SISTEM_PELUANG}
+
+    def test_log_kandidat_lama_pakai_stop_loss_sendiri(self):
+        st = {"keadaan": "BULL"}
+        cands = pd.DataFrame({"Saham": ["BRK", "TDK"], "Entry": [110.0, 50.0], "Stop Loss": [100.0, 45.0], "Target": [130.0, 60.0], "RR": [2.0, 2.0]})
+        lg = pl.buat_log_kandidat_lama(cands, st, {"BRK": _saham_breakout()})   # TDK tidak punya data -> dilewati
+        assert list(lg["Kode"]) == ["BRK"] and lg.iloc[0]["Sistem"] == pl.SISTEM_KANDIDAT and lg.iloc[0]["Stop Awal"] == 100.0
+        assert lg.iloc[0]["Tanggal Sinyal"] == _saham_breakout().index[-1].strftime("%Y-%m-%d")
+        assert pl.buat_log_kandidat_lama(pd.DataFrame(), st, {}).empty and list(pl.buat_log_kandidat_lama(None, st, {}).columns) == pl.KOLOM_LOG
+
+    def test_log_lama_tanpa_sistem_dianggap_peluang(self):
+        kalah = _jalur([100] * 3, [101] * 3, [99, 94, 99], [100] * 3)
+        log = pd.DataFrame({"Tanggal Sinyal": [str(kalah.index[0].date())], "Kode": ["KLH"], "Setup": [pl.TIPE_PIVOT], "Keadaan IHSG": ["REBOUND"],
+                            "Keyakinan": ["Sedang"], "Entry Acuan": [100.0], "Stop Awal": [95.0]})
+        det, ring = pl.evaluasi_log(log, {"KLH": kalah})
+        assert det.iloc[0]["Sistem"] == pl.SISTEM_PELUANG and ring.iloc[0]["Sistem"] == pl.SISTEM_PELUANG
+
+    def test_bandingkan_sistem(self):
+        kalah = _jalur([100] * 3, [101] * 3, [99, 94, 99], [100] * 3)
+        close = np.concatenate([[100], np.linspace(100, 140, 20), [139, 138, 137, 120, 119, 118, 117, 116, 115]])
+        menang = _jalur(close, close * 1.005, close * 0.995, close)
+        tgl = str(kalah.index[0].date())
+        log = pd.DataFrame({"Tanggal Sinyal": [tgl] * 3, "Sistem": [pl.SISTEM_PELUANG, pl.SISTEM_PELUANG, pl.SISTEM_KANDIDAT],
+                            "Kode": ["MNG", "KLH", "KLH"], "Setup": ["a", "a", "b"], "Keadaan IHSG": ["BULL"] * 3, "Keyakinan": ["Sedang", "Sedang", "-"],
+                            "Entry Acuan": [100.0] * 3, "Stop Awal": [90.0, 95.0, 95.0]})
+        det, ring = pl.evaluasi_log(log, {"KLH": kalah, "MNG": menang})
+        assert set(ring["Sistem"]) == {pl.SISTEM_PELUANG, pl.SISTEM_KANDIDAT}
+        b = pl.bandingkan_sistem(det).set_index("Sistem")
+        assert b.loc[pl.SISTEM_PELUANG, "N Tutup"] == 2 and b.loc[pl.SISTEM_KANDIDAT, "N Tutup"] == 1
+        assert b.loc[pl.SISTEM_KANDIDAT, "Win Rate %"] == 0.0 and b.loc[pl.SISTEM_PELUANG, "Win Rate %"] == 50.0
+        assert b.loc[pl.SISTEM_PELUANG, "Total R"] > b.loc[pl.SISTEM_KANDIDAT, "Total R"]
+        assert pl.bandingkan_sistem(pd.DataFrame()).empty
+
+    def test_semua_belum_masuk_tidak_error(self):
+        d = _jalur([100] * 3, [101] * 3, [99] * 3, [100] * 3)
+        log = pd.DataFrame({"Tanggal Sinyal": [str(d.index[-1].date())], "Kode": ["X"], "Setup": ["a"], "Keadaan IHSG": ["BULL"], "Keyakinan": ["-"],
+                            "Entry Acuan": [100.0], "Stop Awal": [95.0]})
+        det, ring = pl.evaluasi_log(log, {"X": d})
+        assert det.iloc[0]["status"] == "BELUM MASUK" and ring.iloc[0]["N Tutup"] == 0
+        assert len(pl.bandingkan_sistem(det)) == 1
