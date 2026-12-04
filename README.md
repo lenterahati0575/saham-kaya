@@ -4070,6 +4070,44 @@ investor; bukti historis utk melonggarkannya SANGAT kurang (10 th: 7 sinyal seje
 Tes: 8 test baru (`tests/test_scorecard.py`: regime pemulihan & ambang rebound, label regime tanpa lookahead, Wilson, ringkas, Papan Skor) -> 359
 total, semua lolos; AppTest live (checkbox, banner, Papan Skor dgn jurnal palsu lokal) tanpa exception.
 
+## Tab Peluang: Kandidat "Mau Naik" (Breakout atau Belum) + Status IHSG + Forward Test (2026-12-04)
+
+**Latar belakang.** User: banyak saham tidak muncul di screener tetapi justru naik lebih tinggi; swing tidak harus menunggu breakout
+(setelah pivot low, saham sering naik cukup tinggi dulu); bila IHSG bearish peluang kecil, tetapi saat IHSG mulai rebound peluang bermunculan.
+Diuji ulang dari nol (891 saham IDX likuid, nilai transaksi >= Rp5 M/hari, 2014-2026; entry = buka besok; biaya 0,4% + selip menurut
+likuiditas; keluar = stop awal + trailing low 10 hari, tanpa target, maks 90 hari; selang 95% = bootstrap per bulan; model = gradient
+boosting walk-forward per tahun).
+
+**Temuan (jangan dibaca lebih dari yang tertulis):**
+
+| Temuan | Angka |
+|---|---|
+| Layar lama (breakout hari itu + RR) | ~1,5 sinyal/hari, hanya ~2% saham "naik besar" tertangkap; 94% yang terlewat belum breakout hari itu; yang lolos median sudah +73%/20 hari, RSI ~80 |
+| Target tetap (3 ATR) memotong keuntungan | semua cara memilih ~0 R; dengan trailing: 5 teratas momentum +0,38, model +0,46 (selang 0,28..0,67), acak -0,02 |
+| Stop sempit merugikan | stop 1 ATR: PF 0,75, R -0,27 (selang -0,33..-0,22). RR "15x" pada stop 2% lebih banyak mencerminkan penyebut kecil daripada peluang |
+| Pivot naik, masuk dini rugi | naik 5-10% dari pivot: R -0,09; 20-35%: +0,12; 35-60%: +0,12; pivot < 15 hari: ~0, 16-30 hari: +0,12 |
+| Pivot naik (semua) vs breakout | +0,06 (-0,05..0,16) vs semua breakout +0,16 (0,04..0,27); ranking model tanpa syarat setup +0,15 (0,05..0,26) |
+| IHSG tiga keadaan | rebound (pivot +5%, di atas MA20, < MA200) gagal menembus pivot lagi 18% vs bear 52%; naik 10-20% dari pivot: 4% gagal |
+| Memilih saham menurut keadaan | Bull: momentum/model +0,27..0,30 (selang > 0); Rebound: pivot naik +0,19 (-0,16..0,55), tidak terbukti; Bear: ~0 |
+| 2026 | hampir semua bulan negatif untuk semua cara, termasuk rebound tahun ini |
+
+**Yang dibangun** (`peluang.py`, tab "🎯 Peluang", murni tampilan + log; tidak membuka posisi, tidak menyentuh jurnal Google Sheets):
+status IHSG (BULL / REBOUND / BEAR), dua jenis kandidat berlabel "Breakout?" (Sudah / Belum + jarak ke high 20 hari), Stop Awal (breakout: 2 ATR;
+pivot: di bawah pivot low, maks 12%), kolom Trailing (low 10 hari), Lot dari Risiko per Trade, Keyakinan (Tinggi hanya untuk 5 teratas
+momentum 60 hari saat BULL - satu-satunya kombinasi yang selangnya > 0; Sedang/Rendah selebihnya) berikut bukti uji per baris. "Pivot awal"
+(naik 5-20% dari pivot) disembunyikan secara default karena di uji merugi.
+
+**Forward test mandiri.** Jurnal lama berbasis TP/SL tetap & force-sell per tipe, tidak cocok dengan trailing tanpa target, jadi tab ini
+tidak memakainya: unduh log CSV hari ini, simpan, lalu unggah log-log lama - tiap kandidat disimulasikan dengan aturan yang sama pada
+harga terbaru, dirangkum per Setup x Keadaan IHSG dengan win rate + selang Wilson dan penanda "belum cukup (<30 trade)". Logika keluar
+dicocokkan dengan backtest pada 900 posisi nyata: 0 selisih.
+
+**Keterbatasan:** survivorship bias (daftar ticker = yang masih tercatat), ARA/ARB/antrean/tick size belum dimodelkan, hanya ~10 episode rebound,
+model tidak dipasang (versi 1 berbasis aturan - model menyusul bila forward test mendukung), data live 1 tahun (cukup untuk MA200, belum
+untuk riwayat lebih panjang), win rate hanya ~25-30% (untung dari sedikit trade besar). Hasil uji historis, bukan saran investasi.
+
+Tes: 20 test baru (`tests/test_peluang.py`) -> total 379, semua lolos.
+
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash

@@ -1,0 +1,201 @@
+"""Tab Peluang (peluang.py) - data sintetis, tanpa jaringan."""
+import numpy as np
+import pandas as pd
+import pytest
+
+import peluang as pl
+
+
+def _ohlc(close, vol=1e8, start="2025-01-02"):
+    c = pd.Series(np.asarray(close, dtype=float))
+    idx = pd.bdate_range(start, periods=len(c))
+    return pd.DataFrame({"Open": c.shift(1).fillna(c.iloc[0]).values, "High": (c * 1.01).values, "Low": (c * 0.99).values,
+                         "Close": c.values, "Volume": np.full(len(c), vol)}, index=idx)
+
+
+def _ihsg_bull():
+    return _ohlc(np.linspace(5000, 7500, 250), vol=1e9)
+
+
+def _ihsg_rebound():
+    # naik 130 bar, turun 100 bar ke dasar 5000 (idx 229), naik 20 bar ke 5600 (+12%): di bawah MA200, pivot 20 hari lalu
+    return _ohlc(np.concatenate([np.linspace(6000, 7000, 130), np.linspace(7000, 5000, 100), np.linspace(5000, 5600, 20)]), vol=1e9)
+
+
+def _ihsg_bear():
+    return _ohlc(np.linspace(7500, 5000, 250), vol=1e9)
+
+
+def _saham_breakout():
+    c = np.full(250, 100.0) + np.sin(np.arange(250)) * 0.5
+    c[-1] = 110.0
+    return _ohlc(c)
+
+
+def _saham_pivot(akhir=72.0):
+    return _ohlc(np.concatenate([np.full(150, 100.0), np.linspace(100, 60, 75), np.linspace(60, akhir, 25)]))
+
+
+class TestStatusIhsg:
+    def test_tiga_keadaan(self):
+        assert pl.status_ihsg(_ihsg_bull())["keadaan"] == "BULL"
+        r = pl.status_ihsg(_ihsg_rebound())
+        assert r["keadaan"] == "REBOUND" and 3 <= r["hari_sejak_pivot"] <= 30 and r["naik_dari_pivot_pct"] >= 5 and "gagal" in r["catatan"]
+        b = pl.status_ihsg(_ihsg_bear())
+        assert b["keadaan"] == "BEAR"
+
+    def test_data_kurang(self):
+        assert pl.status_ihsg(_ihsg_bull().head(100))["keadaan"] == "TANPA DATA"
+        assert pl.status_ihsg(None)["keadaan"] == "TANPA DATA"
+        assert pl.status_ihsg(pd.DataFrame())["keadaan"] == "TANPA DATA"
+
+    def test_rebound_butuh_naik_5_persen(self):
+        s = _ihsg_rebound()
+        kecil = _ohlc(np.concatenate([np.linspace(6000, 7000, 130), np.linspace(7000, 5000, 100), np.linspace(5000, 5100, 20)]), vol=1e9)
+        assert pl.status_ihsg(kecil)["keadaan"] == "BEAR"          # baru +2%
+        assert pl.status_ihsg(s)["keadaan"] == "REBOUND"
+
+
+class TestKlasifikasi:
+    def test_breakout(self):
+        f = pl.fitur_saham(_saham_breakout())
+        assert f["dist20"] > 0 and pl.jenis_setup(f) == pl.TIPE_BREAKOUT
+        sl = pl.stop_awal(pl.TIPE_BREAKOUT, f)
+        assert sl == pytest.approx(f["close"] - 2 * f["atr"]) and sl < f["close"]
+
+    def test_pivot_naik_belum_breakout(self):
+        f = pl.fitur_saham(_saham_pivot(72.0))
+        assert f["dist20"] < 0 and 3 <= f["ds"] <= 30 and 0.20 <= f["gain"] <= 0.60 and f["depth"] <= -0.25
+        assert pl.jenis_setup(f) == pl.TIPE_PIVOT
+        sl = pl.stop_awal(pl.TIPE_PIVOT, f)
+        assert sl == pytest.approx(max(f["low40"] * 0.985, f["close"] * 0.88))      # dibatasi 12% di bawah harga
+        assert sl < f["close"]
+
+    def test_pivot_awal_dan_tak_lolos(self):
+        assert pl.jenis_setup(pl.fitur_saham(_saham_pivot(65.0))) == pl.TIPE_AWAL     # baru ~+9% dari pivot
+        assert pl.jenis_setup(pl.fitur_saham(_ohlc(np.full(250, 100.0) + np.sin(np.arange(250))))) is None
+
+    def test_saham_tipis_dan_data_pendek_ditolak(self):
+        assert pl.jenis_setup(pl.fitur_saham(_ohlc(_saham_breakout().Close.values, vol=1e5))) is None
+        assert pl.fitur_saham(_saham_breakout().head(120)) is None
+        assert pl.fitur_saham(None) is None
+
+    def test_tanpa_lookahead_hi20_tidak_termasuk_hari_ini(self):
+        d = _saham_breakout()
+        f = pl.fitur_saham(d)
+        assert f["hi20p"] == pytest.approx(float(d["High"].iloc[-21:-1].max()))
+        assert f["hi20p"] < float(d["High"].iloc[-1])
+
+
+class TestKeyakinan:
+    def test_hanya_top5_momentum_saat_bull_yang_tinggi(self):
+        assert pl.keyakinan("BULL", pl.TIPE_BREAKOUT, True)[0] == "Tinggi"
+        assert pl.keyakinan("BULL", pl.TIPE_BREAKOUT, False)[0] == "Sedang"
+        assert pl.keyakinan("REBOUND", pl.TIPE_PIVOT, False)[0] == "Sedang"
+        assert pl.keyakinan("REBOUND", pl.TIPE_PIVOT, True)[0] == "Sedang"       # top-5 bukan bukti di luar Bull
+        assert pl.keyakinan("BEAR", pl.TIPE_PIVOT, True)[0] == "Rendah"
+        assert pl.keyakinan("REBOUND", pl.TIPE_AWAL, False)[0] == "Rendah"
+        assert pl.keyakinan("TANPA DATA", pl.TIPE_BREAKOUT, False)[0] == "Rendah"
+        assert all(len(v[1]) > 10 for v in pl.BUKTI.values())
+
+    def test_lot_dari_risiko(self):
+        assert pl.lot_dari_risiko(100_000_000, 1.0, 1000, 950) == 200            # 1 juta risiko / 50 per lembar = 20.000 lembar = 200 lot
+        assert pl.lot_dari_risiko(None, 1.0, 1000, 950) is None
+        assert pl.lot_dari_risiko(1_000_000, 0.1, 1000, 500) is None             # < 1 lot
+
+
+class TestCariKandidat:
+    def _data(self):
+        return {"BRK": _saham_breakout(), "PVT": _saham_pivot(72.0), "AWL": _saham_pivot(65.0),
+                "DATAR": _ohlc(np.full(250, 100.0) + np.sin(np.arange(250))), "TIPIS": _ohlc(_saham_breakout().Close.values, vol=1e5)}
+
+    def test_rebound_pivot_sedang_dan_awal_tersembunyi(self):
+        st, t = pl.cari_kandidat(self._data(), _ihsg_rebound())
+        assert st["keadaan"] == "REBOUND"
+        assert set(t["Kode"]) == {"BRK", "PVT"}                                   # AWL hanya bila diminta, DATAR/TIPIS tak lolos
+        pv = t[t["Kode"] == "PVT"].iloc[0]
+        assert pv["Setup"] == pl.TIPE_PIVOT and pv["Keyakinan"] == "Sedang" and pv["Breakout?"].startswith("Belum")
+        assert pv["Stop Awal"] < pv["Harga"] and pv["Risiko %"] <= 12.0 and pv["Trailing (low 10 hari)"] > 0
+        br = t[t["Kode"] == "BRK"].iloc[0]
+        assert br["Keyakinan"] == "Rendah" and br["Breakout?"].startswith("Sudah")
+        assert list(t["Keyakinan"]) == sorted(t["Keyakinan"], key=lambda x: pl.URUT_TINGKAT[x])
+
+    def test_sertakan_awal(self):
+        _, t = pl.cari_kandidat(self._data(), _ihsg_rebound(), sertakan_awal=True)
+        assert "AWL" in set(t["Kode"]) and t[t["Kode"] == "AWL"].iloc[0]["Keyakinan"] == "Rendah"
+
+    def test_bull_momentum_top5_tinggi_dan_lot(self):
+        st, t = pl.cari_kandidat(self._data(), _ihsg_bull(), nama_sektor={"BRK": "X"}, total_equity=100_000_000, risk_pct=1.0)
+        assert st["keadaan"] == "BULL"
+        brk = t[t["Kode"] == "BRK"].iloc[0]
+        assert brk["Keyakinan"] == "Tinggi" and brk["Top-5 Momentum"] == "Ya" and brk["Sektor"] == "X" and brk["Lot"] >= 1
+        assert (t["Kode"] == "DATAR").any()                                        # momentum top-5 bisa masuk walau bukan breakout/pivot
+
+    def test_kosong(self):
+        st, t = pl.cari_kandidat({}, _ihsg_bull())
+        assert t.empty and st["keadaan"] == "BULL"
+        st, t = pl.cari_kandidat({"DATAR": _ohlc(np.full(250, 100.0) + np.sin(np.arange(250)))}, _ihsg_bear())
+        assert t.empty
+
+    def test_log(self):
+        st, t = pl.cari_kandidat(self._data(), _ihsg_rebound())
+        lg = pl.buat_log(t, st)
+        assert list(lg.columns) == pl.KOLOM_LOG and len(lg) == len(t) and set(lg["Keadaan IHSG"]) == {"REBOUND"}
+        assert lg["Tanggal Sinyal"].iloc[0] == str(t["Tgl Data"].iloc[0])
+        assert pl.buat_log(pd.DataFrame(), st).empty
+
+
+def _jalur(open_, high, low, close):
+    n = len(close)
+    return pd.DataFrame({"Open": open_, "High": high, "Low": low, "Close": close}, index=pd.bdate_range("2026-01-05", periods=n))
+
+
+BIAYA_TOTAL = pl.BIAYA_PP + 2 * pl.SELIP
+
+
+class TestSimulasi:
+    def test_stop_hari_masuk(self):
+        # sinyal idx 0; masuk buka idx 1 = 100; stop 95; low idx 1 = 94 -> keluar di 95
+        d = _jalur([100] * 3, [101] * 3, [99, 94, 99], [100] * 3)
+        r = pl.simulasi_posisi(d, d.index[0], stop=95.0)
+        assert r["status"] == "TUTUP" and r["hari"] == 1 and r["keluar"] == 95.0 and r["alasan"] == "stop"
+        assert r["pct"] == pytest.approx((95 / 100 - 1 - BIAYA_TOTAL) * 100)
+        assert r["R"] == pytest.approx((95 / 100 - 1 - BIAYA_TOTAL) / 0.05)
+
+    def test_trailing_naik_mengikuti_low_10_hari(self):
+        n = 30
+        close = np.concatenate([[100], np.linspace(100, 140, 20), [139, 138, 137, 120, 119, 118, 117, 116, 115]])
+        d = _jalur(close, close * 1.005, close * 0.995, close)
+        r = pl.simulasi_posisi(d, d.index[0], stop=90.0)
+        assert r["status"] == "TUTUP" and r["alasan"].startswith("stop") and r["keluar"] > 100 and r["pct"] > 0   # untung krn stop naik
+        assert r["stop_kini"] > 90.0
+
+    def test_gap_turun_keluar_di_buka(self):
+        d = _jalur([100, 100, 101, 102, 103, 80, 80], [101, 102, 103, 104, 105, 81, 81], [99, 99.5, 100.5, 101.5, 102.5, 79, 79],
+                   [100, 101, 102, 103, 104, 80, 80])
+        r = pl.simulasi_posisi(d, d.index[0], stop=95.0)
+        assert r["status"] == "TUTUP" and r["keluar"] == 80.0 and r["alasan"] == "stop (gap)" and r["hari"] == 5
+        assert r["R"] == pytest.approx((80 / 100 - 1 - BIAYA_TOTAL) / 0.05) and r["R"] < -3 and r["stop_kini"] == 99.0   # stop sempat naik ke 99 (low 10 hari)
+
+    def test_batas_hari_open_dan_belum_masuk(self):
+        close = np.linspace(100, 110, 12)
+        d = _jalur(close, close * 1.001, close * 0.999, close)
+        r = pl.simulasi_posisi(d, d.index[0], stop=80.0, maks_hari=5)
+        assert r["status"] == "TUTUP" and r["alasan"] == "batas hari" and r["hari"] == 5
+        r2 = pl.simulasi_posisi(d, d.index[0], stop=80.0)                           # data habis sebelum 90 hari
+        assert r2["status"] == "OPEN" and r2["hari"] == 11
+        assert pl.simulasi_posisi(d, d.index[-1], stop=80.0)["status"] == "BELUM MASUK"
+        assert pl.simulasi_posisi(d, d.index[0], stop=150.0)["status"] == "TIDAK VALID"
+        assert pl.simulasi_posisi(None, "2026-01-05", 1.0)["status"] == "TANPA DATA"
+
+    def test_evaluasi_log_ringkasan(self):
+        kalah = _jalur([100] * 3, [101] * 3, [99, 94, 99], [100] * 3)
+        close = np.concatenate([[100], np.linspace(100, 140, 20), [139, 138, 137, 120, 119, 118, 117, 116, 115]])
+        menang = _jalur(close, close * 1.005, close * 0.995, close)
+        log = pd.DataFrame({"Tanggal Sinyal": [str(kalah.index[0].date())] * 3, "Kode": ["KLH", "MNG", "ADA"], "Setup": [pl.TIPE_PIVOT] * 3,
+                            "Keadaan IHSG": ["REBOUND"] * 3, "Keyakinan": ["Sedang"] * 3, "Entry Acuan": [100.0] * 3, "Stop Awal": [95.0, 90.0, 90.0]})
+        det, ring = pl.evaluasi_log(log, {"KLH": kalah, "MNG": menang})
+        assert list(det["status"]) == ["TUTUP", "TUTUP", "TANPA DATA"]
+        r = ring.iloc[0]
+        assert r["N Tutup"] == 2 and r["Win Rate %"] == 50.0 and r["Status Data"].startswith("Belum cukup") and 0 <= r["WR CI Bawah %"] < 50 < r["WR CI Atas %"] <= 100
+        assert pl.evaluasi_log(pd.DataFrame(), {})[0].empty

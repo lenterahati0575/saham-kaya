@@ -1,0 +1,281 @@
+"""Tab Peluang (2026-12-04) - kandidat swing berbasis ATURAN + status IHSG tiga keadaan + forward test mandiri.
+
+Latar belakang (user): kandidat Swing lama hanya menandai ~1,5 saham/hari dan hanya menangkap ~2% saham yang kemudian naik
+besar; yang lolos justru saham yang SUDAH terbang (median +73% dalam 20 hari). User ingin saham yang "mau naik" - breakout
+atau belum - dengan peluang dan keyakinan yang bisa dipertanggungjawabkan, dan IHSG yang mulai rebound dianggap peluang.
+
+Dasar bukti (backtest walk-forward 891 saham IDX likuid, nilai transaksi >= Rp5 M/hari, 2014-2026, entry = buka besok, biaya 0,4% +
+selip menurut likuiditas, keluar = stop awal + trailing low 10 hari, tanpa target, maks 90 hari). Angka R memakai satuan risiko awal;
+selang 95% = bootstrap per bulan. Lihat BUKTI di bawah dan README > "Tab Peluang".
+
+Modul MURNI (tanpa streamlit) supaya teruji. Semua fitur dihitung HANYA dari data sampai bar terakhir (tanpa lookahead).
+"""
+import numpy as np
+import pandas as pd
+
+from scorecard import status_data, wilson
+
+# ---------------------------------------------------------------- konstanta (sama dgn yang diuji)
+MIN_NILAI = 5e9            # nilai transaksi rata-rata 20 hari (Rp) - saham tipis tidak dipercaya (selip sulit dimodelkan)
+MIN_HARGA = 50
+JENDELA_PIVOT = 40         # pivot low = low terendah 40 hari terakhir
+MAKS_HARI = 90             # batas tahan simulasi (hari bursa)
+TRAIL_HARI = 10            # trailing = low 10 hari
+BIAYA_PP = 0.004           # biaya pulang-pergi
+SELIP = 0.0025             # selip per sisi (asumsi saham likuid sedang)
+BATAS_RISIKO_LEBAR = 0.12  # tandai bila jarak stop > 12% dari entry
+
+TIPE_BREAKOUT = "Breakout"
+TIPE_PIVOT = "Pivot naik (belum breakout)"
+TIPE_AWAL = "Pivot awal (pantau)"
+TIPE_MOMENTUM = "Momentum 60 hari"
+URUT_TINGKAT = {"Tinggi": 0, "Sedang": 1, "Rendah": 2}
+
+# Bukti per (keadaan IHSG, jenis setup): (tingkat keyakinan, ringkasan bukti backtest). JANGAN diubah tanpa uji ulang.
+BUKTI = {
+    ("BULL", TIPE_MOMENTUM): ("Tinggi", "5 teratas momentum 60 hari saat IHSG>MA200: R +0,29 (selang 0,10..0,50), 1.965 hari uji; menang ~27%"),
+    ("BULL", TIPE_BREAKOUT): ("Sedang", "semua breakout 20 hari: R +0,16 (0,04..0,27); sistem lama R +0,24 (-0,11..0,71) tapi hanya 1,5 sinyal/hari"),
+    ("BULL", TIPE_PIVOT): ("Rendah", "setup pivot naik saat bull: R +0,02..+0,08, tidak bisa dibedakan dari nol"),
+    ("REBOUND", TIPE_PIVOT): ("Sedang", "setup pivot naik saat IHSG rebound: R +0,19 (-0,16..0,55); hanya ~10 episode, selang mencakup nol"),
+    ("REBOUND", TIPE_BREAKOUT): ("Rendah", "saat IHSG rebound hampir tidak ada breakout valid (33 hari, R -0,16)"),
+    ("BEAR", TIPE_PIVOT): ("Rendah", "saat IHSG masih turun: R +0,03 (-0,12..0,17), tidak ada keunggulan"),
+    ("BEAR", TIPE_BREAKOUT): ("Rendah", "saat IHSG masih turun: R -0,11 (-0,46..0,38)"),
+}
+BUKTI_AWAL = ("Rendah", "masuk 5-20% dari pivot: R -0,09 (-0,18..0,00) di uji; sering hanya pantulan kecil yang gagal")
+BUKTI_DEFAULT = ("Rendah", "tidak ada bukti uji untuk kombinasi ini")
+
+
+# ---------------------------------------------------------------- status IHSG
+def status_ihsg(ihsg_df: pd.DataFrame) -> dict:
+    """Tiga keadaan IHSG (definisi SAMA dgn uji): BULL = close > MA200; REBOUND = di bawah MA200, pivot low 40 hari terbentuk
+    3-30 hari lalu, naik >= 5% darinya dan di atas MA20; BEAR = lainnya (masih turun/datar). Butuh >= 200 bar."""
+    kosong = {"keadaan": "TANPA DATA", "close": None, "ma200": None, "ma20": None, "pivot": None, "hari_sejak_pivot": None,
+              "naik_dari_pivot_pct": None, "dd_puncak_pct": None, "catatan": "Data IHSG kurang dari 200 bar - status tidak terhitung."}
+    if ihsg_df is None or ihsg_df.empty or len(ihsg_df) < 200 or "Close" not in ihsg_df.columns:
+        return kosong
+    c = ihsg_df["Close"].astype(float).dropna()
+    low = (ihsg_df["Low"] if "Low" in ihsg_df.columns else ihsg_df["Close"]).astype(float).dropna()
+    if len(c) < 200 or len(low) < JENDELA_PIVOT:
+        return kosong
+    close = float(c.iloc[-1]); ma200 = float(c.tail(200).mean()); ma20 = float(c.tail(20).mean())
+    lw = low.tail(JENDELA_PIVOT).values
+    pivot = float(lw.min()); ds = int(JENDELA_PIVOT - 1 - int(np.argmin(lw)))
+    gain = close / pivot - 1.0
+    dd = close / float(c.tail(252).max()) - 1.0
+    if close > ma200:
+        ke, cat = "BULL", "IHSG di atas MA200."
+    elif 3 <= ds <= 30 and gain >= 0.05 and close > ma20:
+        ke = "REBOUND"
+        if gain < 0.10:
+            cat = "Rebound awal (5-10% dari pivot): di uji ~30% rebound seperti ini gagal (menembus pivot lagi dalam 30 hari)."
+        else:
+            cat = "Rebound sudah 10%+ dari pivot: di uji hanya ~4% yang gagal menembus pivot lagi (sedikit episode)."
+        cat += f" Jika IHSG menutup di bawah {pivot:,.0f}, rebound dianggap gagal - hentikan entri baru dan perketat stop."
+    else:
+        ke, cat = "BEAR", "IHSG di bawah MA200 dan belum ada pivot low yang terkonfirmasi (masih turun/datar). Di uji ~52% gagal tembus pivot lagi."
+    return {"keadaan": ke, "close": close, "ma200": ma200, "ma20": ma20, "pivot": pivot, "hari_sejak_pivot": ds,
+            "naik_dari_pivot_pct": round(gain * 100, 1), "dd_puncak_pct": round(dd * 100, 1), "catatan": cat}
+
+
+# ---------------------------------------------------------------- fitur saham
+def fitur_saham(df: pd.DataFrame, ihsg_close: pd.Series | None = None) -> dict | None:
+    """Fitur satu saham dari bar terakhir. None bila data < 210 bar / tidak terbaca."""
+    if df is None or df.empty:
+        return None
+    kol = ["Open", "High", "Low", "Close", "Volume"]
+    if any(k not in df.columns for k in kol):
+        return None
+    d = df[kol].astype(float).dropna(subset=["Close", "High", "Low"]).sort_index()
+    d = d[~d.index.duplicated()]
+    if len(d) < 210:
+        return None
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"].fillna(0.0)
+    close = float(c.iloc[-1])
+    if not (close > 0):
+        return None
+    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+    atr = float(tr.tail(14).mean())
+    hi20p = float(h.iloc[-21:-1].max())
+    lw = l.iloc[-JENDELA_PIVOT:].values
+    low40 = float(lw.min()); ds = int(JENDELA_PIVOT - 1 - int(np.argmin(lw)))
+    rng = float(h.iloc[-1] - l.iloc[-1])
+    ret60 = close / float(c.iloc[-61]) - 1.0
+    rs60 = ret60
+    if ihsg_close is not None and len(ihsg_close) > 61:
+        ih = ihsg_close.astype(float).reindex(c.index, method="ffill").dropna()
+        if len(ih) > 61 and float(ih.iloc[-61]) > 0:
+            rs60 = ret60 - (float(ih.iloc[-1]) / float(ih.iloc[-61]) - 1.0)
+    vol_rata = float(v.iloc[-21:-1].mean())
+    ma20 = float(c.tail(20).mean()); ma200 = float(c.tail(200).mean())
+    return {
+        "close": close, "atr": atr, "atrp": atr / close, "hi20p": hi20p, "dist20": close / hi20p - 1.0,
+        "low40": low40, "ds": ds, "gain": close / low40 - 1.0, "depth": low40 / float(h.iloc[-160:].max()) - 1.0,
+        "ma20r": close / ma20 - 1.0, "ma200r": close / ma200 - 1.0, "dist52": close / float(c.iloc[-252:].max()) - 1.0,
+        "ret20": close / float(c.iloc[-21]) - 1.0, "ret60": ret60, "rs60": rs60,
+        "closepos": 1.0 if rng <= 0 else float((close - l.iloc[-1]) / rng), "volr": float(v.iloc[-1] / vol_rata) if vol_rata > 0 else float("nan"),
+        "nilai": float((c * v).tail(20).mean()), "lo10": float(l.tail(TRAIL_HARI).min()), "tgl": d.index[-1],
+    }
+
+
+def jenis_setup(f: dict) -> str | None:
+    """Klasifikasi setup (hanya saham likuid). Breakout = close menembus high 20 hari SEBELUM hari ini. Pivot naik = turun >= 25%
+    dari puncak 160 hari, pivot low 40 hari terbentuk 3-30 hari lalu, naik 20-60% darinya, di atas MA20, belum breakout.
+    Pivot awal = sama tapi naik baru 5-20% (di uji merugi - hanya untuk dipantau)."""
+    if f is None or f["nilai"] < MIN_NILAI or f["close"] < MIN_HARGA or not np.isfinite(f["atr"]) or f["atr"] <= 0:
+        return None
+    if f["dist20"] > 0:
+        return TIPE_BREAKOUT
+    if f["depth"] <= -0.25 and f["ma20r"] > 0 and 3 <= f["ds"] <= 30:
+        if 0.20 <= f["gain"] <= 0.60:
+            return TIPE_PIVOT
+        if 0.05 <= f["gain"] < 0.20:
+            return TIPE_AWAL
+    return None
+
+
+def stop_awal(setup: str, f: dict) -> float:
+    """Breakout/Momentum: 2 ATR di bawah harga. Pivot: di bawah pivot low (-1,5%), tidak lebih jauh dari 12% di bawah harga."""
+    entry = f["close"]
+    if setup in (TIPE_PIVOT, TIPE_AWAL):
+        return max(f["low40"] * 0.985, entry * 0.88)
+    return entry - 2.0 * f["atr"]
+
+
+def keyakinan(keadaan: str, setup: str, top5_momentum: bool) -> tuple[str, str]:
+    """(tingkat, bukti). 'Tinggi' HANYA untuk 5 teratas momentum 60 hari saat IHSG BULL - satu-satunya kombinasi yang selang 95%-nya
+    di atas nol di uji; itu pun menang hanya ~27% (untung dari sedikit trade besar). Selebihnya Sedang/Rendah."""
+    if keadaan == "BULL" and top5_momentum:
+        return BUKTI[("BULL", TIPE_MOMENTUM)]
+    if setup == TIPE_AWAL:
+        return BUKTI_AWAL
+    return BUKTI.get((keadaan, setup), BUKTI_DEFAULT)
+
+
+def lot_dari_risiko(total_equity: float | None, risk_pct: float, entry: float, stop: float) -> int | None:
+    if not total_equity or total_equity <= 0 or entry <= stop:
+        return None
+    lembar = total_equity * (risk_pct / 100.0) / (entry - stop)
+    lot = int(lembar // 100)
+    return lot if lot >= 1 else None
+
+
+# ---------------------------------------------------------------- pemindaian
+def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | None = None, total_equity: float | None = None,
+                  risk_pct: float = 1.0, sertakan_awal: bool = False) -> tuple[dict, pd.DataFrame]:
+    """Return (status_ihsg, tabel kandidat). Urutan: tingkat keyakinan, lalu momentum 60 hari. Tabel kosong bila tak ada yang lolos."""
+    st_ = status_ihsg(ihsg_df)
+    ihc = ihsg_df["Close"] if ihsg_df is not None and not ihsg_df.empty and "Close" in ihsg_df.columns else None
+    fitur = {}
+    for kode, df in (price_data or {}).items():
+        f = fitur_saham(df, ihc)
+        if f is not None and f["nilai"] >= MIN_NILAI and f["close"] >= MIN_HARGA and np.isfinite(f["atr"]) and f["atr"] > 0:
+            fitur[kode] = f
+    top5 = set(sorted(fitur, key=lambda k: fitur[k]["ret60"], reverse=True)[:5])
+    ret60_urut = pd.Series({k: fitur[k]["ret60"] for k in fitur}).rank(pct=True) if fitur else pd.Series(dtype=float)
+    rows = []
+    for kode, f in fitur.items():
+        setup = jenis_setup(f)
+        adalah_top5 = kode in top5
+        if setup is None and st_["keadaan"] == "BULL" and adalah_top5:
+            setup = TIPE_MOMENTUM
+        if setup is None or (setup == TIPE_AWAL and not sertakan_awal):
+            continue
+        sl = stop_awal(setup, f)
+        entry = f["close"]
+        if sl >= entry:
+            continue
+        tingkat, bukti = keyakinan(st_["keadaan"], setup, adalah_top5)
+        risiko = (entry - sl) / entry
+        belum_breakout = (f"Belum: {abs(f['dist20']) * 100:.1f}% di bawah high 20 hari (Rp{f['hi20p']:,.0f})" if f["dist20"] <= 0
+                          else f"Sudah: close {f['dist20'] * 100:.1f}% di atas high 20 hari (Rp{f['hi20p']:,.0f})")
+        rows.append({
+            "Kode": kode, "Setup": setup, "Breakout?": belum_breakout, "Keyakinan": tingkat, "Top-5 Momentum": "Ya" if adalah_top5 else "",
+            "Harga": entry, "Stop Awal": round(sl, 0), "Risiko %": round(risiko * 100, 1),
+            "Risiko Lebar": "⚠️" if risiko > BATAS_RISIKO_LEBAR else "",
+            "Trailing (low 10 hari)": round(f["lo10"], 0), "Lot": lot_dari_risiko(total_equity, risk_pct, entry, sl),
+            "Naik dari Pivot %": round(f["gain"] * 100, 1), "Umur Pivot (hari)": f["ds"], "Pivot Low": round(f["low40"], 0),
+            "Momentum 60h %": round(f["ret60"] * 100, 1), "Peringkat Momentum": round(float(ret60_urut.get(kode, np.nan)) * 100, 0),
+            "RS vs IHSG 60h %": round(f["rs60"] * 100, 1), "Volume x": round(f["volr"], 2) if np.isfinite(f["volr"]) else np.nan,
+            "ATR %": round(f["atrp"] * 100, 1), "Nilai Transaksi (Rp M)": round(f["nilai"] / 1e9, 1), "Bukti": bukti,
+            "Tgl Data": pd.Timestamp(f["tgl"]).date(),
+        })
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return st_, out
+    if nama_sektor:
+        out.insert(1, "Sektor", out["Kode"].map(nama_sektor))
+    out["_u"] = out["Keyakinan"].map(URUT_TINGKAT)
+    out = out.sort_values(["_u", "Momentum 60h %"], ascending=[True, False]).drop(columns="_u").reset_index(drop=True)
+    return st_, out
+
+
+# ---------------------------------------------------------------- forward test mandiri
+KOLOM_LOG = ["Tanggal Sinyal", "Kode", "Setup", "Keadaan IHSG", "Keyakinan", "Entry Acuan", "Stop Awal"]
+
+
+def buat_log(kandidat: pd.DataFrame, status: dict) -> pd.DataFrame:
+    """Baris log (untuk diunduh & disimpan user). Satu baris per kandidat, tanggal sinyal = tanggal data bar terakhir saham."""
+    if kandidat is None or kandidat.empty:
+        return pd.DataFrame(columns=KOLOM_LOG)
+    return pd.DataFrame({
+        "Tanggal Sinyal": pd.to_datetime(kandidat["Tgl Data"]).dt.strftime("%Y-%m-%d"), "Kode": kandidat["Kode"], "Setup": kandidat["Setup"],
+        "Keadaan IHSG": status.get("keadaan", "TANPA DATA"), "Keyakinan": kandidat["Keyakinan"], "Entry Acuan": kandidat["Harga"],
+        "Stop Awal": kandidat["Stop Awal"]})[KOLOM_LOG]
+
+
+def simulasi_posisi(df: pd.DataFrame, tgl_sinyal, stop: float, maks_hari: int = MAKS_HARI, biaya: float = BIAYA_PP, selip: float = SELIP) -> dict:
+    """Simulasikan satu posisi dgn aturan yang diuji: masuk di BUKA bar setelah tgl_sinyal; stop awal tetap pada hari masuk, lalu
+    stop naik mengikuti low 10 hari sebelumnya (tidak pernah turun); buka <= stop -> keluar di buka (gap); low <= stop -> keluar di stop;
+    bar ke-`maks_hari` -> keluar di close. Return status TUTUP / OPEN (belum keluar, nilai ke harga terakhir) / BELUM MASUK / TIDAK VALID."""
+    if df is None or df.empty:
+        return {"status": "TANPA DATA"}
+    d = df[["Open", "High", "Low", "Close"]].astype(float).dropna().sort_index()
+    d = d[~d.index.duplicated()]
+    pos = int(d.index.searchsorted(pd.Timestamp(tgl_sinyal).normalize(), side="right"))
+    if pos >= len(d):
+        return {"status": "BELUM MASUK"}
+    o, h, l, c = d["Open"].values, d["High"].values, d["Low"].values, d["Close"].values
+    entry = float(o[pos]); ru = entry - float(stop)
+    if not (ru > 0):
+        return {"status": "TIDAK VALID", "entry": entry}
+    sl = float(stop); keluar = None; hari = 0; alasan = ""
+    ujung = min(pos + maks_hari - 1, len(d) - 1)
+    for j in range(pos, ujung + 1):
+        k = j - pos + 1
+        if k >= 2:
+            sl = max(sl, float(l[max(0, j - TRAIL_HARI):j].min()))
+            if o[j] <= sl:
+                keluar, hari, alasan = float(o[j]), k, "stop (gap)"; break
+        if l[j] <= sl:
+            keluar, hari, alasan = sl, k, "stop"; break
+        if k == maks_hari:
+            keluar, hari, alasan = float(c[j]), k, "batas hari"; break
+    status = "TUTUP"
+    if keluar is None:
+        status, keluar, hari, alasan = "OPEN", float(c[ujung]), ujung - pos + 1, "belum keluar"
+    bersih = (keluar / entry - 1.0) - biaya - 2.0 * selip
+    return {"status": status, "tgl_masuk": d.index[pos].date(), "entry": entry, "keluar": keluar, "hari": hari, "alasan": alasan,
+            "pct": bersih * 100.0, "R": bersih / (ru / entry), "stop_kini": sl}
+
+
+def evaluasi_log(log_df: pd.DataFrame, price_data: dict, **kw) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(rincian per kandidat, ringkasan per Setup x Keadaan IHSG). Ringkasan hanya memakai posisi TUTUP; OPEN dihitung terpisah."""
+    if log_df is None or log_df.empty:
+        return pd.DataFrame(), pd.DataFrame()
+    rows = []
+    for _, r in log_df.iterrows():
+        res = simulasi_posisi((price_data or {}).get(str(r["Kode"])), r["Tanggal Sinyal"], float(r["Stop Awal"]), **kw)
+        rows.append({**{k: r[k] for k in KOLOM_LOG if k in r.index}, **res})
+    det = pd.DataFrame(rows)
+    ring = []
+    for (setup, ke), g in det.groupby(["Setup", "Keadaan IHSG"]):
+        t = g[g["status"] == "TUTUP"]
+        n = len(t); menang = int((t["pct"] > 0).sum()) if n else 0
+        lo, hi = wilson(menang, n)
+        w = t.loc[t["pct"] > 0, "pct"].sum(); ls = -t.loc[t["pct"] <= 0, "pct"].sum()
+        ring.append({"Setup": setup, "Keadaan IHSG": ke, "N Tutup": n, "N Open": int((g["status"] == "OPEN").sum()),
+                     "Win Rate %": round(menang / n * 100, 1) if n else np.nan, "WR CI Bawah %": round(lo * 100, 0) if n else np.nan,
+                     "WR CI Atas %": round(hi * 100, 0) if n else np.nan, "Rata2 %": round(float(t["pct"].mean()), 2) if n else np.nan,
+                     "Median %": round(float(t["pct"].median()), 2) if n else np.nan, "Rata2 R": round(float(t["R"].mean()), 2) if n else np.nan,
+                     "Profit Factor": (round(w / ls, 2) if ls > 0 else (np.inf if w > 0 else np.nan)) if n else np.nan, "Status Data": status_data(n)})
+    return det, pd.DataFrame(ring)
