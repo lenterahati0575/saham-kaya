@@ -1429,8 +1429,9 @@ with t_peluang:
                 st.markdown(f"**{_r['Kode']}** · {pel.status_ringkas(_r)} · keyakinan **{_r['Keyakinan']}**")
                 st.markdown(f"**Kenapa muncul:** {_p['kenapa']}")
                 st.markdown(f"**Rencana (sesuai yang diuji):** {_p['rencana']}")
-                with st.expander("🧮 Contoh: bagaimana batas rugi bergerak (pengandaian pakai angka saham ini)"):
-                    st.markdown(_p["contoh"])
+                if _p.get("contoh"):   # .get: tahan bila modul peluang di memori server masih versi lama (belum di-reboot setelah deploy)
+                    with st.expander("🧮 Contoh: bagaimana batas rugi bergerak (pengandaian pakai angka saham ini)"):
+                        st.markdown(_p["contoh"])
                 if _r.get("Lot") is not None and pd.notna(_r.get("Lot")):
                     _ket = {"Risiko": "dihitung dari Risiko per Trade dibagi jarak ke stop", "Modal": f"dipotong batas {_mx_posisi:.0f}% Total Equity per posisi",
                             "Likuiditas": f"dipotong batas {_mx_likuid:.1f}% nilai transaksi harian saham ini"}.get(_r.get("Lot Dibatasi Oleh"), "")
