@@ -24,6 +24,8 @@ TRAIL_HARI = 10            # trailing = low 10 hari
 BIAYA_PP = 0.004           # biaya pulang-pergi
 SELIP = 0.0025             # selip per sisi (asumsi saham likuid sedang)
 BATAS_RISIKO_LEBAR = 0.12  # tandai bila jarak stop > 12% dari entry
+MAKS_POSISI_PCT = 20.0     # nilai satu posisi paling banyak 20% Total Equity (batas pengaman pilihan penulis, BUKAN hasil uji)
+MAKS_LIKUID_PCT = 2.0      # nilai satu posisi paling banyak 2% nilai transaksi harian rata-rata 20 hari (supaya bisa keluar tanpa menggeser harga)
 
 TIPE_BREAKOUT = "Breakout"
 TIPE_PIVOT = "Pivot naik (belum breakout)"
@@ -152,6 +154,7 @@ def keyakinan(keadaan: str, setup: str, top5_momentum: bool) -> tuple[str, str]:
 
 
 def lot_dari_risiko(total_equity: float | None, risk_pct: float, entry: float, stop: float) -> int | None:
+    """Lot murni dari risiko: (Total Equity x risiko%) / (entry - stop) / 100. TANPA batas nilai posisi - lihat lot_terbatas()."""
     if not total_equity or total_equity <= 0 or entry <= stop:
         return None
     lembar = total_equity * (risk_pct / 100.0) / (entry - stop)
@@ -159,9 +162,31 @@ def lot_dari_risiko(total_equity: float | None, risk_pct: float, entry: float, s
     return lot if lot >= 1 else None
 
 
+def lot_terbatas(total_equity: float | None, risk_pct: float, entry: float, stop: float, nilai_harian: float | None = None,
+                 maks_posisi_pct: float | None = MAKS_POSISI_PCT, maks_likuid_pct: float | None = MAKS_LIKUID_PCT) -> tuple[int | None, str]:
+    """(lot, pembatas). Lot dari risiko, lalu dipotong oleh (a) batas nilai posisi terhadap Total Equity dan (b) batas terhadap nilai
+    transaksi harian saham itu. pembatas = 'Risiko' (tidak terpotong) / 'Modal' / 'Likuiditas' / '' bila lot tidak terhitung.
+    Bila setelah dipotong < 1 lot -> (None, pembatas): jangan dibeli dengan aturan ini."""
+    if not total_equity or total_equity <= 0 or entry <= 0 or entry <= stop:
+        return None, ""
+    lembar = total_equity * (risk_pct / 100.0) / (entry - stop)
+    pembatas = "Risiko"
+    if maks_posisi_pct and maks_posisi_pct > 0:
+        batas = total_equity * (maks_posisi_pct / 100.0) / entry
+        if batas < lembar:
+            lembar, pembatas = batas, "Modal"
+    if maks_likuid_pct and maks_likuid_pct > 0 and nilai_harian and nilai_harian > 0:
+        batas = nilai_harian * (maks_likuid_pct / 100.0) / entry
+        if batas < lembar:
+            lembar, pembatas = batas, "Likuiditas"
+    lot = int(lembar // 100)
+    return (lot, pembatas) if lot >= 1 else (None, pembatas)
+
+
 # ---------------------------------------------------------------- pemindaian
 def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | None = None, total_equity: float | None = None,
-                  risk_pct: float = 1.0, sertakan_awal: bool = False) -> tuple[dict, pd.DataFrame]:
+                  risk_pct: float = 1.0, sertakan_awal: bool = False, maks_posisi_pct: float | None = MAKS_POSISI_PCT,
+                  maks_likuid_pct: float | None = MAKS_LIKUID_PCT) -> tuple[dict, pd.DataFrame]:
     """Return (status_ihsg, tabel kandidat). Urutan: tingkat keyakinan, lalu momentum 60 hari. Tabel kosong bila tak ada yang lolos."""
     st_ = status_ihsg(ihsg_df)
     ihc = ihsg_df["Close"] if ihsg_df is not None and not ihsg_df.empty and "Close" in ihsg_df.columns else None
@@ -186,13 +211,16 @@ def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | N
             continue
         tingkat, bukti = keyakinan(st_["keadaan"], setup, adalah_top5)
         risiko = (entry - sl) / entry
+        lot, pembatas = lot_terbatas(total_equity, risk_pct, entry, sl, f["nilai"], maks_posisi_pct, maks_likuid_pct)
         belum_breakout = (f"Belum: {abs(f['dist20']) * 100:.1f}% di bawah high 20 hari (Rp{f['hi20p']:,.0f})" if f["dist20"] <= 0
                           else f"Sudah: close {f['dist20'] * 100:.1f}% di atas high 20 hari (Rp{f['hi20p']:,.0f})")
         rows.append({
             "Kode": kode, "Setup": setup, "Breakout?": belum_breakout, "Jarak High 20h %": round(f["dist20"] * 100, 1), "Keyakinan": tingkat, "Top-5 Momentum": "Ya" if adalah_top5 else "",
             "Harga": entry, "Stop Awal": round(sl, 0), "Risiko %": round(risiko * 100, 1),
             "Risiko Lebar": "⚠️" if risiko > BATAS_RISIKO_LEBAR else "",
-            "Trailing (low 10 hari)": round(f["lo10"], 0), "Lot": lot_dari_risiko(total_equity, risk_pct, entry, sl),
+            "Trailing (low 10 hari)": round(f["lo10"], 0), "Lot": lot, "Lot Dibatasi Oleh": pembatas,
+            "Nilai Posisi (Rp)": round(lot * 100 * entry, 0) if lot else None,
+            "Rugi bila Stop (Rp)": round(lot * 100 * (entry - round(sl, 0)), 0) if lot else None,   # pakai Stop yang tampil (dibulatkan)
             "Naik dari Pivot %": round(f["gain"] * 100, 1), "Umur Pivot (hari)": f["ds"], "Pivot Low": round(f["low40"], 0),
             "Momentum 60h %": round(f["ret60"] * 100, 1), "Peringkat Momentum": round(float(ret60_urut.get(kode, np.nan)) * 100, 0),
             "RS vs IHSG 60h %": round(f["rs60"] * 100, 1), "Volume x": round(f["volr"], 2) if np.isfinite(f["volr"]) else np.nan,

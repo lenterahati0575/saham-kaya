@@ -1347,10 +1347,11 @@ with t_kandidat:
 # TIDAK menyentuh jurnal Google Sheets (jurnal lama berbasis TP/SL tetap, sedangkan aturan keluar tab ini trailing tanpa target).
 # ============================================================================
 @st.cache_data(ttl=300, show_spinner=False)
-def _peluang_hitung(_price_data, _ihsg_df, kunci: str, nama_sektor: dict, total_equity, risk_pct: float, sertakan_awal: bool):
+def _peluang_hitung(_price_data, _ihsg_df, kunci: str, nama_sektor: dict, total_equity, risk_pct: float, sertakan_awal: bool,
+                    maks_posisi_pct: float, maks_likuid_pct: float):
     # `kunci` (jumlah saham + tanggal bar terakhir) yang menentukan cache; _price_data/_ihsg_df tidak di-hash (besar).
     return pel.cari_kandidat(_price_data, _ihsg_df, nama_sektor=nama_sektor, total_equity=total_equity, risk_pct=risk_pct,
-                             sertakan_awal=sertakan_awal)
+                             sertakan_awal=sertakan_awal, maks_posisi_pct=maks_posisi_pct, maks_likuid_pct=maks_likuid_pct)
 
 
 with t_peluang:
@@ -1362,8 +1363,14 @@ with t_peluang:
     pc1, pc2 = st.columns([2, 3])
     _awal_pel = pc2.checkbox("Tampilkan juga 'Pivot awal (pantau)' - baru naik 5-20% dari pivot (di uji MERUGI, hanya untuk dipantau)", value=False, key="pel_awal")
     _sektor_map = dict(zip(universe["Kode"], universe["Sektor"]))
+    with st.expander("⚙️ Batas jumlah lot (pengaman)"):
+        st.caption("Lot dihitung dari risiko (Total Equity x Risiko per Trade / jarak ke stop), lalu **dipotong** oleh dua batas ini supaya satu posisi tidak terlalu besar "
+                   "terhadap modal dan tidak lebih besar dari yang bisa dijual tanpa menggeser harga. Angka bawaan adalah pilihan pengaman, **bukan hasil uji**; ubah sesuai kebutuhan.")
+        bl1, bl2 = st.columns(2)
+        _mx_posisi = bl1.number_input("Maks nilai satu posisi (% Total Equity)", min_value=1.0, max_value=100.0, value=float(pel.MAKS_POSISI_PCT), step=1.0, key="pel_mx_posisi")
+        _mx_likuid = bl2.number_input("Maks nilai satu posisi (% nilai transaksi harian saham itu)", min_value=0.1, max_value=20.0, value=float(pel.MAKS_LIKUID_PCT), step=0.5, key="pel_mx_likuid")
     st_ih, tabel_pel = _peluang_hitung(price_data, _ihsg_pel, f"{len(price_data)}|{_tgl_pel}", _sektor_map,
-                                       total_equity_now, float(risk_pct_per_trade), bool(_awal_pel))
+                                       total_equity_now, float(risk_pct_per_trade), bool(_awal_pel), float(_mx_posisi), float(_mx_likuid))
     _ke = st_ih["keadaan"]
     _label = {"BULL": "📈 BULL", "REBOUND": "🌱 REBOUND", "BEAR": "📉 BEAR (masih turun/datar)", "TANPA DATA": "⚠️ TANPA DATA"}[_ke]
     m1, m2, m3, m4 = st.columns(4)
@@ -1399,7 +1406,7 @@ with t_peluang:
         _lengkap = st.checkbox("Tampilkan semua kolom teknis", value=False, key="pel_lengkap")
         if _lengkap:
             _kolom = [k for k in ["Kode", "Sektor", "Setup", "Breakout?", "Keyakinan", "Harga", "Stop Awal", "Risiko %", "Risiko Lebar",
-                                  "Trailing (low 10 hari)", "Lot", "Naik dari Pivot %", "Umur Pivot (hari)", "Pivot Low", "Momentum 60h %",
+                                  "Trailing (low 10 hari)", "Lot", "Lot Dibatasi Oleh", "Nilai Posisi (Rp)", "Rugi bila Stop (Rp)", "Naik dari Pivot %", "Umur Pivot (hari)", "Pivot Low", "Momentum 60h %",
                                   "Peringkat Momentum", "RS vs IHSG 60h %", "Volume x", "ATR %", "Nilai Transaksi (Rp M)", "Top-5 Momentum", "Bukti"]
                       if k in _t.columns]
             _tampil = _t[_kolom]
@@ -1420,7 +1427,14 @@ with t_peluang:
                 st.markdown(f"**Kenapa muncul:** {_p['kenapa']}")
                 st.markdown(f"**Rencana (sesuai yang diuji):** {_p['rencana']}")
                 if _r.get("Lot") is not None and pd.notna(_r.get("Lot")):
-                    st.markdown(f"**Jumlah:** {int(_r['Lot'])} lot, dihitung dari Risiko per Trade di sidebar dibagi jarak ke stop.")
+                    _ket = {"Risiko": "dihitung dari Risiko per Trade dibagi jarak ke stop", "Modal": f"dipotong batas {_mx_posisi:.0f}% Total Equity per posisi",
+                            "Likuiditas": f"dipotong batas {_mx_likuid:.1f}% nilai transaksi harian saham ini"}.get(_r.get("Lot Dibatasi Oleh"), "")
+                    st.markdown(f"**Jumlah:** {int(_r['Lot'])} lot ({_ket}). Nilai posisi Rp{float(_r['Nilai Posisi (Rp)']):,.0f}; "
+                                f"bila stop kena, rugi sekitar Rp{float(_r['Rugi bila Stop (Rp)']):,.0f} ditambah biaya.")
+                elif total_equity_now:
+                    st.markdown(f"**Jumlah:** kurang dari 1 lot setelah dibatasi ({_r.get('Lot Dibatasi Oleh') or 'risiko'}) - tidak dibeli dengan aturan ini.")
+                else:
+                    st.markdown("**Jumlah:** isi Total Equity di tab Equity > Catat Snapshot agar lot terhitung.")
                 st.markdown("**Hati-hati:**\n" + "\n".join(f"- {x}" for x in _p["hati_hati"]))
                 st.caption(f"Bukti uji untuk kombinasi ini: {_p['bukti']}")
             with st.expander("📈 Chart TradingView"):

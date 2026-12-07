@@ -4125,7 +4125,13 @@ besok, stop naik mengikuti low 10 hari, maks 90 hari, biaya sama). Jurnal lama (
 lebih tinggi dan selangnya tidak mencakup nol. Bila tidak lebih baik dari Kandidat lama, tidak dipertahankan hanya karena lebih banyak nama. Pencatatan
 masih manual (unduh log tiap hari bursa); otomatisasi lewat GitHub Actions ke worksheet terpisah belum dibuat karena menyentuh Google Sheets pengguna.
 
-Tes: 27 test di `tests/test_peluang.py` (7 baru untuk penjelasan, log dua sistem, perbandingan).
+**Batas jumlah lot (2026-12-07).** Rumus lama `lot = Total Equity x risiko% / (harga - stop) / 100` tidak membatasi nilai posisi: stop sangat dekat
+(mis. 0,5%) bisa menghasilkan posisi 2x modal, dan tidak memeriksa likuiditas. Kini `lot_terbatas()` memotong lot oleh (a) nilai satu posisi <= 20% Total Equity
+dan (b) <= 2% nilai transaksi harian rata-rata 20 hari saham itu. Kedua angka adalah **pilihan pengaman, bukan hasil uji**, dan bisa diubah di panel
+"Batas jumlah lot" tab Peluang. Tabel lengkap menambah kolom *Lot Dibatasi Oleh* (Risiko/Modal/Likuiditas), *Nilai Posisi (Rp)* dan *Rugi bila Stop (Rp)*; lot < 1 setelah
+dipotong = tidak dibeli dengan aturan ini. Batas total risiko untuk beberapa posisi sekaligus belum ada (tab ini hanya daftar kandidat).
+
+Tes: 33 test di `tests/test_peluang.py` (7 untuk penjelasan/log/perbandingan, 6 untuk batas lot); seluruh suite 392 lolos.
 
 
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)

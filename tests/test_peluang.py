@@ -268,3 +268,45 @@ class TestBacaDanUjiBersama:
         det, ring = pl.evaluasi_log(log, {"X": d})
         assert det.iloc[0]["status"] == "BELUM MASUK" and ring.iloc[0]["N Tutup"] == 0
         assert len(pl.bandingkan_sistem(det)) == 1
+
+
+class TestLotTerbatas:
+    """Lot dari risiko dipotong batas nilai posisi (modal) dan likuiditas."""
+
+    def test_tanpa_pemotongan_sama_dengan_lot_risiko(self):
+        # risiko 1 juta / 50 = 20.000 lembar = 200 lot = Rp20 juta = 20% modal Rp100 juta -> tepat di batas, tidak terpotong
+        lot, p = pl.lot_terbatas(100_000_000, 1.0, 1000, 950, nilai_harian=1e12, maks_posisi_pct=20.0, maks_likuid_pct=2.0)
+        assert (lot, p) == (200, "Risiko")
+        assert lot == pl.lot_dari_risiko(100_000_000, 1.0, 1000, 950)
+
+    def test_stop_sangat_dekat_dibatasi_modal(self):
+        # stop 0,5% -> lot risiko = 1 juta/5 = 200.000 lembar = Rp200 juta (200% modal); batas 20% -> 20.000 lembar = 200 lot
+        assert pl.lot_dari_risiko(100_000_000, 1.0, 1000, 995) == 2000
+        lot, p = pl.lot_terbatas(100_000_000, 1.0, 1000, 995, nilai_harian=1e12)
+        assert (lot, p) == (200, "Modal")
+        assert lot * 100 * 1000 <= 0.20 * 100_000_000
+
+    def test_dibatasi_likuiditas(self):
+        # nilai harian Rp1 miliar x 2% = Rp20 juta / 1000 = 20.000 lembar = 200 lot; modal besar tidak memotong lebih dulu
+        lot, p = pl.lot_terbatas(10_000_000_000, 1.0, 1000, 900, nilai_harian=1e9)
+        assert (lot, p) == (200, "Likuiditas")
+
+    def test_kurang_dari_satu_lot_dan_tanpa_data(self):
+        assert pl.lot_terbatas(1_000_000, 1.0, 1000, 900, nilai_harian=1e12)[0] == 1               # risiko 10.000 / 100 = 100 lembar = tepat 1 lot
+        lot, p = pl.lot_terbatas(500_000, 1.0, 1000, 900, nilai_harian=1e12)                       # 50 lembar < 1 lot
+        assert lot is None and p == "Risiko"
+        assert pl.lot_terbatas(None, 1.0, 1000, 900) == (None, "")
+        assert pl.lot_terbatas(100_000_000, 1.0, 1000, 1000) == (None, "")
+
+    def test_batas_bisa_dimatikan(self):
+        lot, p = pl.lot_terbatas(100_000_000, 1.0, 1000, 995, nilai_harian=1e9, maks_posisi_pct=None, maks_likuid_pct=None)
+        assert (lot, p) == (2000, "Risiko")
+
+    def test_cari_kandidat_memuat_kolom_lot_baru(self):
+        st, t = pl.cari_kandidat({"BRK": _saham_breakout()}, _ihsg_bull(), total_equity=100_000_000, risk_pct=1.0)
+        r = t[t["Kode"] == "BRK"].iloc[0]
+        assert r["Lot Dibatasi Oleh"] in {"Risiko", "Modal", "Likuiditas"} and r["Lot"] >= 1
+        assert r["Nilai Posisi (Rp)"] <= 0.20 * 100_000_000 + r["Harga"] * 100          # tidak melebihi batas modal
+        assert abs(r["Rugi bila Stop (Rp)"] - r["Lot"] * 100 * (r["Harga"] - r["Stop Awal"])) < 1
+        st, t0 = pl.cari_kandidat({"BRK": _saham_breakout()}, _ihsg_bull())              # tanpa equity
+        assert t0.iloc[0]["Lot"] is None and t0.iloc[0]["Nilai Posisi (Rp)"] is None
