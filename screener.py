@@ -598,7 +598,10 @@ def _fetch_price_history_cached_v2(tickers: list[str], period: str = "1y",
         for yft in chunk:
             kode = yft.replace(".JK", "")
             try:
-                df = data[yft] if len(chunk) > 1 else data
+                # yfinance terbaru (1.5.x) mengembalikan kolom BERTINGKAT (ticker, Open/High/...) juga untuk SATU ticker bila group_by="ticker".
+                # Dulu `else data` dipakai untuk chunk berisi satu ticker -> "Close" tidak ketemu -> saham dianggap GAGAL diambil (mis. cek satu saham,
+                # atau satu posisi terbuka di jurnal otomatis). Bentuk lama (kolom datar) tetap didukung.
+                df = data[yft] if isinstance(data.columns, pd.MultiIndex) else data
                 df = df.dropna(how="all")
                 if not df.empty and "Close" in df.columns:
                     # Yahoo Finance kadang kasih baris TERAKHIR dgn OHLC semua NaN tapi Volume
