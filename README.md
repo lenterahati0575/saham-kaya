@@ -4145,7 +4145,7 @@ jadi aman dijalankan ulang atau pada hari libur bursa. Di tab Peluang > "Uji ber
 unggah CSV tetap tersedia sebagai cadangan. Butuh akun layanan Google berhak *editor* pada spreadsheet (untuk membuat worksheet) dan secret `STREAMLIT_SECRETS_TOML` yang sama dengan auto_backtest.yml.
 Tombol *Run workflow* di tab Actions bisa dipakai untuk uji sekali jalan. Kegagalan workflow ini tidak memengaruhi auto_backtest.yml.
 
-Tes: 40 test (`tests/test_peluang.py` 33 + `tests/test_peluang_lengkap.py` 16, tanpa jaringan, worksheet dipalsukan); seluruh suite 408 lolos.
+Tes: 49 test (`tests/test_peluang.py` 33 + `tests/test_peluang_lengkap.py` 16, tanpa jaringan, worksheet dipalsukan); seluruh suite 408 lolos.
 
 
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
