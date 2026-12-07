@@ -254,40 +254,43 @@ def status_ringkas(row) -> str:
 
 def penjelasan_kandidat(row, keadaan: str) -> dict:
     """Penjelasan bahasa sehari-hari untuk satu kandidat (dipakai kartu rincian). Isinya HANYA fakta dari data + bukti uji;
-    tanpa dugaan arah harga. Kunci: 'kenapa', 'rencana', 'hati_hati', 'bukti'."""
+    tanpa dugaan arah harga. Kunci: 'kenapa', 'rencana' (markdown berbutir), 'hati_hati' (daftar), 'bukti'."""
     setup = row["Setup"]
     harga, stop = float(row["Harga"]), float(row["Stop Awal"])
     risiko = float(row["Risiko %"])
     if setup == TIPE_BREAKOUT:
         vol = row.get("Volume x", np.nan)
-        kenapa = ("Harga baru menembus puncak 20 hari terakhir" + (f", dengan volume {float(vol):.1f}x rata-rata. " if pd.notna(vol) else ". ") +
-                  f"Dalam 60 hari naik {float(row['Momentum 60h %']):+.0f}% (IHSG {float(row['Momentum 60h %']) - float(row['RS vs IHSG 60h %']):+.0f}%).")
+        kenapa = ("Harga baru saja naik melewati titik tertinggi 20 hari terakhir" +
+                  (f", dengan volume {float(vol):.1f} kali dari biasanya. " if pd.notna(vol) else ". ") +
+                  f"Dalam 60 hari harga naik {float(row['Momentum 60h %']):+.0f}% (IHSG {float(row['Momentum 60h %']) - float(row['RS vs IHSG 60h %']):+.0f}%).")
     elif setup == TIPE_MOMENTUM:
-        kenapa = (f"Termasuk 5 saham dengan kenaikan 60 hari terbesar ({float(row['Momentum 60h %']):+.0f}%) saat IHSG di atas MA200. "
-                  "Kenaikannya sudah berjalan; ini mengikuti tren yang ada, bukan menebak dasar.")
+        kenapa = (f"Salah satu dari 5 saham yang naik paling kencang dalam 60 hari terakhir ({float(row['Momentum 60h %']):+.0f}%), saat IHSG sedang di atas rata-rata 200 harinya. "
+                  "Ini mengikuti kenaikan yang sudah berjalan, bukan menebak titik balik.")
     else:
-        kenapa = (f"Sudah turun dalam dari puncaknya, membentuk dasar (Rp{float(row['Pivot Low']):,.0f}) {int(row['Umur Pivot (hari)'])} hari lalu, "
-                  f"lalu naik {float(row['Naik dari Pivot %']):.0f}% darinya dan kini di atas rata-rata 20 hari. "
-                  f"Belum menembus puncak 20 hari: {abs(float(row['Jarak High 20h %'])):.1f}% lagi.")
+        kenapa = (f"Harga sempat turun jauh, lalu berhenti turun di Rp{float(row['Pivot Low']):,.0f} ({int(row['Umur Pivot (hari)'])} hari lalu) dan sejak itu naik "
+                  f"{float(row['Naik dari Pivot %']):.0f}%. Harga sekarang di atas rata-rata 20 hari terakhir, tanda tren pendeknya naik. "
+                  f"Belum menembus titik tertinggi 20 hari: kurang {abs(float(row['Jarak High 20h %'])):.1f}% lagi.")
     lo10 = float(row["Trailing (low 10 hari)"])
     if lo10 <= stop:
-        trail = (f"Stop awal ini belum naik: harga terendah 10 hari terakhir (Rp{lo10:,.0f}) masih di bawahnya, dan stop tidak pernah diturunkan. "
-                 f"Stop baru ikut naik setelah harga terendah 10 hari melewati Rp{stop:,.0f}, yaitu setelah harga naik cukup tinggi; sesudah itu terus mengikutinya.")
+        langkah3 = (f"**3. Batas rugi ikut naik kalau harga naik.** Batas baru = harga terendah 10 hari terakhir, tetapi hanya dipakai kalau lebih tinggi dari batas sekarang. "
+                    f"Saat ini harga terendah 10 hari Rp{lo10:,.0f}, masih di bawah Rp{stop:,.0f}, jadi batas tetap Rp{stop:,.0f} dulu. Batas tidak pernah diturunkan.")
     else:
-        trail = (f"Harga terendah 10 hari terakhir (Rp{lo10:,.0f}) sudah di atas stop awal, jadi sesudah masuk stop ikut naik ke sana dan seterusnya "
-                 f"mengikuti harga terendah 10 hari; stop tidak pernah diturunkan.")
-    rencana = (f"Masuk di harga buka hari bursa berikutnya (acuan sekarang Rp{harga:,.0f}). Pasang stop di Rp{stop:,.0f}: bila kena, "
-               f"rugi sekitar {risiko:.1f}% ditambah biaya. {trail} Tidak ada target tetap; paling lama 90 hari.")
+        langkah3 = (f"**3. Batas rugi ikut naik kalau harga naik.** Saat ini harga terendah 10 hari terakhir Rp{lo10:,.0f}, sudah di atas Rp{stop:,.0f}. "
+                    f"Jadi mulai hari kedua setelah masuk, batas naik ke sekitar Rp{lo10:,.0f} lalu terus mengikuti harga terendah 10 hari. Batas tidak pernah diturunkan.")
+    rencana = (f"**1. Beli di harga buka hari bursa berikutnya.** Harga sekarang Rp{harga:,.0f}, jadi perkiraan beli sekitar itu.\n\n"
+               f"**2. Pasang batas rugi (stop) di Rp{stop:,.0f}.** Kalau harga turun sampai situ, jual. Ruginya sekitar {risiko:.1f}% (belum termasuk biaya jual-beli).\n\n"
+               f"{langkah3}\n\n"
+               "**4. Tidak ada target jual.** Biarkan naik. Keluar hanya kalau batas rugi kena, atau sudah 90 hari.")
     peringatan = []
     if risiko > BATAS_RISIKO_LEBAR * 100:
-        peringatan.append(f"Jarak stop {risiko:.1f}% lebar; kecilkan jumlah lot supaya rugi tetap sama.")
+        peringatan.append(f"Jarak batas rugi {risiko:.1f}% termasuk jauh. Beli lebih sedikit lot supaya rugi tetap sesuai batas yang Anda tetapkan.")
     if keadaan == "BEAR":
-        peringatan.append("IHSG masih turun/datar: di uji tidak ada keunggulan pada kondisi ini.")
+        peringatan.append("IHSG masih turun atau mendatar. Di pengujian, pada kondisi ini tidak ada keunggulan.")
     if keadaan == "REBOUND":
-        peringatan.append("Rebound IHSG baru terbentuk dan hanya ~10 episode yang bisa diuji; jika IHSG menutup di bawah pivotnya, hentikan entri baru.")
+        peringatan.append("IHSG baru mulai memantul dan contoh sejarahnya sedikit (sekitar 10 kali). Kalau IHSG ditutup di bawah dasar pantulannya, jangan tambah posisi baru.")
     if float(row.get("ATR %", 0) or 0) >= 6:
-        peringatan.append(f"Gerak hariannya besar (rata-rata {float(row['ATR %']):.1f}%/hari); stop mudah tersentuh.")
-    peringatan.append("Menang hanya sekitar 25-30% dari semua trade; untung berasal dari sedikit trade yang naik besar. Rangkaian rugi 5-8 kali berturut-turut wajar.")
+        peringatan.append(f"Harga saham ini bergerak lincah (rata-rata {float(row['ATR %']):.1f}% per hari), jadi batas rugi mudah tersentuh.")
+    peringatan.append("Dari 10 transaksi, rata-rata hanya 2-3 yang untung. Untungnya datang dari sedikit transaksi yang naik besar. Rugi 5-8 kali berturut-turut itu wajar.")
     return {"kenapa": kenapa, "rencana": rencana, "hati_hati": peringatan, "bukti": str(row.get("Bukti", ""))}
 
 

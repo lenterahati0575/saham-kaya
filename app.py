@@ -1390,13 +1390,10 @@ with t_peluang:
     with st.container(border=True):
         st.markdown("**Seberapa layak dipercaya? (jawaban jujur)**")
         st.markdown(
-            "- **Dasar:** aturan ini diuji pada 891 saham IDX likuid, 2014-2026, sudah memasukkan biaya dan selip. Tanpa menebak arah harga.\n"
-            "- **Hasil terbaik di uji:** rata-rata untung sekitar +0,2 sampai +0,3 kali risiko awal per trade (selang 95% terendah masih di atas 0 hanya untuk "
-            "*Momentum terkuat* saat IHSG bull). Kondisi lain: tipis atau tidak bisa dibedakan dari nol.\n"
-            "- **Yang harus diterima:** hanya sekitar 25-30% trade menang; untung datang dari sedikit trade yang naik besar; rangkaian rugi 5-8 kali berturut-turut wajar. "
-            "Tahun 2026 sulit untuk semua cara yang diuji.\n"
-            "- **Bukti live:** *belum ada*. Itu sebabnya tab ini diuji berdampingan dengan Kandidat lama (lihat 🧪 Uji bersamaan di bawah); "
-            "anggap tab ini **alat bantu seleksi yang sedang diuji**, bukan sinyal pasti.")
+            "- **Dari mana angkanya:** aturan ini diuji ke belakang pada 891 saham IDX likuid dari 2014 sampai 2026, sudah memperhitungkan biaya jual-beli.\n"
+            "- **Hasil terbaik di pengujian:** rata-rata untung sekitar 0,2 sampai 0,3 kali jumlah yang dipertaruhkan per transaksi. Itu kecil. Hanya kelompok *Momentum terkuat* saat IHSG bagus yang cukup meyakinkan; kelompok lain tidak bisa dibedakan dari untung-untungan.\n"
+            "- **Yang harus siap diterima:** dari 10 transaksi, hanya sekitar 2-3 yang untung. Untungnya datang dari sedikit transaksi yang naik besar, dan rugi 5-8 kali berturut-turut itu wajar. Tahun 2026 sulit untuk semua cara yang diuji.\n"
+            "- **Bukti nyata (live):** *belum ada*. Karena itu tab ini diuji berdampingan dengan Kandidat lama (lihat 🧪 Uji bersamaan di bawah). Anggap ini alat bantu memilih yang masih diuji, bukan tanda pasti naik.")
 
     # Log gabungan dua sistem untuk uji bersamaan: Peluang (semua tingkat keyakinan, tanpa filter tampilan) + Kandidat lama (daftar yang
     # memang tampil di tab Kandidat; kosong bila IHSG Bearish dan Mode Pemulihan mati).

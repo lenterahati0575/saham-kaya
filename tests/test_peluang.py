@@ -218,11 +218,11 @@ class TestBacaDanUjiBersama:
         for _, r in t.iterrows():
             p = pl.penjelasan_kandidat(r, st["keadaan"])
             assert set(p) == {"kenapa", "rencana", "hati_hati", "bukti"}
-            assert f"{r['Stop Awal']:,.0f}" in p["rencana"] and "Tidak ada target tetap" in p["rencana"]
-            assert any("25-30%" in x for x in p["hati_hati"])
+            assert f"{r['Stop Awal']:,.0f}" in p["rencana"] and "Tidak ada target jual" in p["rencana"]
+            assert any("2-3 yang untung" in x for x in p["hati_hati"])
             assert "nan" not in (p["kenapa"] + p["rencana"]).lower()
         pv = t[t["Kode"] == "PVT"].iloc[0]
-        assert any("Rebound" in x for x in pl.penjelasan_kandidat(pv, "REBOUND")["hati_hati"])
+        assert any("baru mulai memantul" in x for x in pl.penjelasan_kandidat(pv, "REBOUND")["hati_hati"])
         assert any("tidak ada keunggulan" in x for x in pl.penjelasan_kandidat(pv, "BEAR")["hati_hati"])
 
     def test_log_ada_kolom_sistem(self):
@@ -319,9 +319,8 @@ class TestPenjelasanTrailing:
 
     def test_trailing_di_bawah_stop_dijelaskan_belum_berlaku(self):
         r = pl.penjelasan_kandidat(self._row(1544.0, 1330.0), "REBOUND")["rencana"]
-        assert "belum naik" in r and "1,330" in r and "1,544" in r and "tidak pernah diturunkan" in r
-        assert "naikkan stop mengikuti" not in r
+        assert "masih di bawah Rp1,544" in r and "1,330" in r and "batas tetap Rp1,544 dulu" in r and "tidak pernah diturunkan" in r
 
     def test_trailing_di_atas_stop_ikut_naik(self):
         r = pl.penjelasan_kandidat(self._row(1544.0, 1600.0), "REBOUND")["rencana"]
-        assert "sudah di atas stop awal" in r and "1,600" in r and "belum naik" not in r
+        assert "sudah di atas Rp1,544" in r and "1,600" in r and "masih di bawah" not in r
