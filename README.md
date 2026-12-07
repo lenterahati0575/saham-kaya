@@ -4131,7 +4131,21 @@ dan (b) <= 2% nilai transaksi harian rata-rata 20 hari saham itu. Kedua angka ad
 "Batas jumlah lot" tab Peluang. Tabel lengkap menambah kolom *Lot Dibatasi Oleh* (Risiko/Modal/Likuiditas), *Nilai Posisi (Rp)* dan *Rugi bila Stop (Rp)*; lot < 1 setelah
 dipotong = tidak dibeli dengan aturan ini. Batas total risiko untuk beberapa posisi sekaligus belum ada (tab ini hanya daftar kandidat).
 
-Tes: 33 test di `tests/test_peluang.py` (7 untuk penjelasan/log/perbandingan, 6 untuk batas lot); seluruh suite 392 lolos.
+**Rencana beli (2026-12-07).** Daftar kandidat BUKAN daftar belanja. Kolom *Urutan Beli* menandai nama yang masuk rencana, mengikuti urutan tabel (keyakinan, lalu momentum),
+dengan pengaman yang bisa diubah di panel "Batas lot dan rencana beli": hanya tingkat Tinggi/Sedang (Rendah = di uji tanpa keunggulan), harus punya lot >= 1, maks 5 posisi,
+maks 2 nama per sektor, total "rugi bila semua stop kena" <= 5% Total Equity, total nilai posisi <= Total Equity (tanpa utang). Nama yang membuat batas terlewati dilewati
+dan nama berikutnya yang lebih kecil masih bisa masuk. Semua angka = **pilihan pengaman, bukan hasil uji**. Ringkasan rencana (nilai, rugi bila stop) tampil di atas tabel. Posisi yang
+SUDAH Bro pegang tidak diperhitungkan (tab ini tidak membaca portofolio) - kurangi batas secara manual bila sudah ada posisi terbuka.
+
+**Pencatatan harian otomatis (2026-12-07).** Workflow `.github/workflows/peluang_log.yml` menjalankan `peluang_log_harian.py` tiap hari kerja 17:30 WIB (10:30 UTC), SETELAH
+bursa tutup supaya bar harian lengkap (auto_run.py sore masih memakai bar yang belum selesai). Ia mencatat sinyal Peluang (semua tingkat) dan Kandidat lama (top 10 seperti yang
+dibuka auto_run.py, kosong bila IHSG tidak Bullish kecuali Mode Pemulihan) ke worksheet BARU `LOG_PELUANG` di Google Sheet yang sama (secrets `GOOGLE_SHEET_ID`, klien yang sama dengan jurnal
+lama; worksheet dibuat otomatis, header termasuk). Tidak membuka posisi dan tidak menyentuh worksheet POSISI. Idempoten: kunci (Tanggal Sinyal, Sistem, Kode, Setup) tidak ditulis dua kali,
+jadi aman dijalankan ulang atau pada hari libur bursa. Di tab Peluang > "Uji bersamaan", tombol *Muat & evaluasi log otomatis* membaca sheet itu dan menampilkan perbandingan dua sistem;
+unggah CSV tetap tersedia sebagai cadangan. Butuh akun layanan Google berhak *editor* pada spreadsheet (untuk membuat worksheet) dan secret `STREAMLIT_SECRETS_TOML` yang sama dengan auto_backtest.yml.
+Tombol *Run workflow* di tab Actions bisa dipakai untuk uji sekali jalan. Kegagalan workflow ini tidak memengaruhi auto_backtest.yml.
+
+Tes: 40 test (`tests/test_peluang.py` 33 + `tests/test_peluang_lengkap.py` 16, tanpa jaringan, worksheet dipalsukan); seluruh suite 408 lolos.
 
 
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)

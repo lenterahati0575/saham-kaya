@@ -285,6 +285,58 @@ def penjelasan_kandidat(row, keadaan: str) -> dict:
     return {"kenapa": kenapa, "rencana": rencana, "hati_hati": peringatan, "bukti": str(row.get("Bukti", ""))}
 
 
+# ---------------------------------------------------------------- rencana beli: batas jumlah posisi dan total risiko
+MAKS_POSISI_RENCANA = 5       # pengaman pilihan penulis (sama dgn batas posisi baru/hari di auto_run), BUKAN hasil uji
+MAKS_RISIKO_TOTAL_PCT = 5.0   # total "rugi bila stop" semua posisi rencana <= 5% Total Equity (5 posisi x 1%); BUKAN hasil uji
+MAKS_PER_SEKTOR = 2           # saham sesektor cenderung turun bersamaan
+TINGKAT_RENCANA = ("Tinggi", "Sedang")   # 'Rendah' = di uji tidak ada keunggulan -> tidak masuk rencana
+
+
+def pilih_portofolio(tabel: pd.DataFrame, total_equity: float | None, maks_posisi: int = MAKS_POSISI_RENCANA,
+                     maks_risiko_total_pct: float = MAKS_RISIKO_TOTAL_PCT, maks_per_sektor: int = MAKS_PER_SEKTOR,
+                     tingkat: tuple = TINGKAT_RENCANA) -> pd.DataFrame:
+    """Tambah kolom 'Urutan Beli' (1, 2, ... atau '') = nama mana yang masuk RENCANA, mengikuti urutan tabel (keyakinan, lalu momentum).
+    Aturan (semua pengaman, bukan hasil uji): hanya tingkat `tingkat`; harus punya Lot (>= 1 setelah batas nilai posisi); maks `maks_posisi` nama;
+    maks `maks_per_sektor` per sektor; jumlah 'Rugi bila Stop' <= maks_risiko_total_pct % Total Equity; jumlah nilai posisi <= Total Equity
+    (tanpa utang). Nama yang membuat batas terlewati dilewati, nama berikutnya yang lebih kecil masih bisa masuk. Tanpa Total Equity: tidak ada rencana."""
+    out = tabel.copy()
+    out["Urutan Beli"] = ""
+    if out.empty or not total_equity or total_equity <= 0 or "Lot" not in out.columns:
+        return out
+    anggaran_risiko = total_equity * maks_risiko_total_pct / 100.0
+    pakai_risiko = pakai_nilai = 0.0
+    per_sektor: dict = {}
+    n = 0
+    for i, r in out.iterrows():
+        if n >= maks_posisi:
+            break
+        if r["Keyakinan"] not in tingkat or pd.isna(r["Lot"]):
+            continue
+        sek = r["Sektor"] if "Sektor" in out.columns else None
+        if sek is not None and pd.notna(sek) and per_sektor.get(sek, 0) >= maks_per_sektor:
+            continue
+        rugi, nilai = float(r["Rugi bila Stop (Rp)"]), float(r["Nilai Posisi (Rp)"])
+        if pakai_risiko + rugi > anggaran_risiko or pakai_nilai + nilai > total_equity:
+            continue
+        n += 1
+        pakai_risiko += rugi; pakai_nilai += nilai
+        if sek is not None and pd.notna(sek):
+            per_sektor[sek] = per_sektor.get(sek, 0) + 1
+        out.at[i, "Urutan Beli"] = str(n)
+    return out
+
+
+def ringkas_portofolio(tabel: pd.DataFrame, total_equity: float | None) -> dict | None:
+    """Ringkasan rencana: jumlah nama, total nilai posisi, total rugi bila semua stop kena (Rp dan % Total Equity). None bila tidak ada rencana."""
+    if tabel is None or tabel.empty or "Urutan Beli" not in tabel.columns or not total_equity:
+        return None
+    r = tabel[tabel["Urutan Beli"] != ""]
+    if r.empty:
+        return None
+    nilai = float(r["Nilai Posisi (Rp)"].sum()); rugi = float(r["Rugi bila Stop (Rp)"].sum())
+    return {"n": len(r), "kode": list(r["Kode"]), "nilai": nilai, "nilai_pct": nilai / total_equity * 100, "rugi": rugi, "rugi_pct": rugi / total_equity * 100}
+
+
 # ---------------------------------------------------------------- forward test mandiri (dua sistem diuji bersama)
 SISTEM_PELUANG = "Peluang"
 SISTEM_KANDIDAT = "Kandidat lama"
@@ -399,3 +451,10 @@ def bandingkan_sistem(det: pd.DataFrame) -> pd.DataFrame:
         rows.append({"Sistem": sistem, "N Sinyal": len(g), "Total R": round(float(g.loc[g["status"] == "TUTUP", "R"].sum()), 2),
                      **_ringkas(g[g["status"] == "TUTUP"], int((g["status"] == "OPEN").sum()))})
     return pd.DataFrame(rows).sort_values("Sistem").reset_index(drop=True)
+
+
+def susun_log_gabungan(price_data: dict, ihsg_df: pd.DataFrame, cands_lama: pd.DataFrame | None, nama_sektor: dict | None = None) -> pd.DataFrame:
+    """Log harian dua sistem (Peluang + Kandidat lama) dari data yang sama - dipakai skrip terjadwal. Peluang: semua tingkat keyakinan,
+    tanpa filter tampilan dan tanpa Total Equity (log hanya butuh entry & stop)."""
+    st_, tabel = cari_kandidat(price_data, ihsg_df, nama_sektor=nama_sektor)
+    return pd.concat([buat_log(tabel, st_), buat_log_kandidat_lama(cands_lama, st_, price_data)], ignore_index=True)

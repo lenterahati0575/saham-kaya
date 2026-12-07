@@ -1,0 +1,40 @@
+name: Log Harian Peluang
+
+# Forward test tab Peluang vs Kandidat lama: catat sinyal hari itu ke worksheet LOG_PELUANG (Google Sheets) SETELAH bursa tutup
+# (17:30 WIB = 10:30 UTC, hari kerja) supaya bar harian lengkap. Tidak membuka posisi dan tidak menyentuh jurnal POSISI.
+# Memakai secret yang sama dengan auto_backtest.yml (STREAMLIT_SECRETS_TOML). Idempoten - aman dijalankan ulang.
+
+on:
+  schedule:
+    - cron: "30 10 * * 1-5"
+  workflow_dispatch: {}  # tombol "Run workflow" manual di tab Actions
+
+permissions:
+  contents: read
+
+jobs:
+  log-peluang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Tulis Streamlit secrets dari GitHub Secrets
+        run: |
+          mkdir -p .streamlit
+          printf '%s' "$STREAMLIT_SECRETS_TOML" > .streamlit/secrets.toml
+        env:
+          STREAMLIT_SECRETS_TOML: ${{ secrets.STREAMLIT_SECRETS_TOML }}
+
+      - name: Catat log harian Peluang
+        run: python peluang_log_harian.py
