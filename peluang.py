@@ -508,3 +508,74 @@ def susun_log_gabungan(price_data: dict, ihsg_df: pd.DataFrame, cands_lama: pd.D
     tanpa filter tampilan dan tanpa Total Equity (log hanya butuh entry & stop)."""
     st_, tabel = cari_kandidat(price_data, ihsg_df, nama_sektor=nama_sektor)
     return pd.concat([buat_log(tabel, st_), buat_log_kandidat_lama(cands_lama, st_, price_data)], ignore_index=True)
+
+
+# ---------------------------------------------------------------- pantauan pasar (meniru preset Top Gainer / Top Value / Top Volume)
+# Permintaan user 2026-12-07: saham seperti UVCR/RMKO/BOBA naik tinggi dan muncul di Top Gainer Stockbit, tetapi tidak di kandidat kita.
+# Preset Stockbit hanya PERINGKAT kejadian hari ini, bukan prediksi. Bagian ini menampilkan daftar yang sama, tetapi tiap nama diberi
+# label dari uji historis (2014-2026, beli di buka besok setelah naik >=10% dengan volume >=2x dan tutup dekat high, bersih biaya + selip).
+# Murni tampilan: TIDAK menjadi kandidat, TIDAK masuk log/jurnal.
+DAFTAR_PANTAUAN = ("Top Gainer", "Top Value", "Top Volume")
+LABEL_SEPI = "Sepi"
+LABEL_REBOUND = "Rebound dalam"
+LABEL_PUNCAK = "Dekat puncak"
+LABEL_CAMPUR = "Campuran"
+DD_REBOUND_DALAM = -0.40
+DD_DEKAT_PUNCAK = -0.20
+BUKTI_PANTAUAN = {
+    LABEL_SEPI: ("Rugi", "nilai transaksi rata-rata di bawah Rp5 miliar/hari. Di uji, yang Rp1-5 miliar rata-rata rugi 2,7% dalam 5 hari setelah naik >=10% "
+                         "(selang 95% -3,8 s/d -1,5); di bawah Rp1 miliar tidak bisa diuji. Biaya dan selip besar, sulit keluar. Jangan dibeli."),
+    LABEL_REBOUND: ("Rugi", "sebelum naik sudah turun >=40% dari puncak 52 minggu. Di uji, setelah naik >=10% rata-rata rugi 1,9% dalam 5 hari "
+                            "(selang 95% -3,6 s/d -0,1). Pantulan dari dasar dalam cenderung gagal bila dikejar."),
+    LABEL_PUNCAK: ("Positif kecil", "sebelum naik masih dekat puncak (kurang dari 20% di bawahnya). Di uji, setelah naik >=10% rata-rata +2,3% dalam 5 hari "
+                                   "(selang 95% +0,4 s/d +4,5). Salah satu dari banyak kelompok yang diuji, jadi belum pasti."),
+    LABEL_CAMPUR: ("Belum ada bukti", "jarak puncak 20-40% atau data kurang. Tidak ada bukti uji untuk kelompok ini."),
+}
+
+
+def label_pantauan(nilai20: float, dd52: float | None) -> tuple[str, str, str]:
+    """(label, arah bukti, uraian). nilai20 = nilai transaksi rata-rata 20 hari SEBELUM hari ini (Rp); dd52 = jarak close kemarin ke puncak 52 minggu (-0,4 = 40% di bawah)."""
+    if not np.isfinite(nilai20) or nilai20 < MIN_NILAI:
+        lab = LABEL_SEPI
+    elif dd52 is None or not np.isfinite(dd52):
+        lab = LABEL_CAMPUR
+    elif dd52 <= DD_REBOUND_DALAM:
+        lab = LABEL_REBOUND
+    elif dd52 > DD_DEKAT_PUNCAK:
+        lab = LABEL_PUNCAK
+    else:
+        lab = LABEL_CAMPUR
+    return (lab, *BUKTI_PANTAUAN[lab])
+
+
+def pantauan_pasar(price_data: dict, kode_peluang=None, nama_sektor: dict | None = None, top_n: int = 15) -> dict:
+    """Tiga daftar peringkat hari bursa terbaru: Top Gainer (% naik), Top Value (nilai transaksi hari ini), Top Volume (jumlah lembar).
+    Hanya saham yang punya bar pada tanggal pasar terbaru, harga >= MIN_HARGA, dan minimal 22 bar. Tiap baris diberi label + bukti uji."""
+    kode_peluang = set(kode_peluang or [])
+    baris = []
+    for kode, df in (price_data or {}).items():
+        if df is None or df.empty or len(df) < 22 or not {"Close", "Volume"}.issubset(df.columns):
+            continue
+        c = df["Close"].astype(float).to_numpy(); v = df["Volume"].astype(float).to_numpy()
+        if not np.isfinite(c[-1]) or not np.isfinite(c[-2]) or c[-2] <= 0 or c[-1] < MIN_HARGA or not np.isfinite(v[-1]):
+            continue
+        vol_rata = float(np.nanmean(v[-21:-1]))
+        nilai20 = float(np.nanmean(c[-21:-1] * v[-21:-1]))                  # SEBELUM hari ini (sama dengan yang diuji)
+        riwayat = c[max(0, len(c) - 253):-1]                                # sampai kemarin, maks 252 bar
+        dd52 = float(c[-2] / np.nanmax(riwayat) - 1) if len(riwayat) >= 120 and np.isfinite(c[-2]) else None
+        lab, arah, uraian = label_pantauan(nilai20, dd52)
+        baris.append({"Kode": kode, "_tgl": pd.Timestamp(df.index[-1]), "Harga": float(c[-1]), "Naik %": round((c[-1] / c[-2] - 1) * 100, 1),
+                      "Volume x": round(float(v[-1]) / vol_rata, 1) if vol_rata > 0 else np.nan,
+                      "Volume (lot)": float(v[-1]) / 100, "Nilai Hari Ini (Rp M)": round(float(c[-1] * v[-1]) / 1e9, 1),
+                      "Nilai Rata-rata 20h (Rp M)": round(nilai20 / 1e9, 1),
+                      "Jarak Puncak Sebelum Naik %": round(dd52 * 100, 0) if dd52 is not None else np.nan,
+                      "Label": lab, "Arah Bukti": arah, "Kandidat Peluang": "Ya" if kode in kode_peluang else "", "Bukti": uraian})
+    kosong = {n: pd.DataFrame() for n in DAFTAR_PANTAUAN}
+    if not baris:
+        return kosong
+    t = pd.DataFrame(baris)
+    t = t[t["_tgl"] == t["_tgl"].max()].drop(columns="_tgl")               # hanya yang diperdagangkan di hari bursa terbaru
+    if nama_sektor:
+        t.insert(1, "Sektor", t["Kode"].map(nama_sektor))
+    urut = {"Top Gainer": "Naik %", "Top Value": "Nilai Hari Ini (Rp M)", "Top Volume": "Volume (lot)"}
+    return {n: t.sort_values(k, ascending=False).head(top_n).reset_index(drop=True) for n, k in urut.items()}

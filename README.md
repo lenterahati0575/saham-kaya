@@ -4151,7 +4151,17 @@ bar terbaru pasar (suspensi/tidak aktif) tidak lagi menghasilkan sinyal basi. Di
 `price_data`. Belum terbukti: penulisan ke Google Sheets sungguhan (diuji dengan worksheet palsu). Catatan: log otomatis memuat Kandidat lama top 10 (seperti auto_run.py) sedangkan unduhan manual dari tab
 memuat sebanyak "jumlah kandidat tampil" di sidebar (bawaan 20).
 
-Tes: 58 test (`tests/test_peluang.py` 42 + `tests/test_peluang_lengkap.py` 16, tanpa jaringan, worksheet dipalsukan); seluruh suite 417 lolos.
+**Pantauan pasar (2026-12-07).** Di bawah daftar kandidat ada bagian "Pantauan pasar" yang meniru preset Stockbit: **Top Gainer, Top Value, Top Volume** (20 teratas, hari bursa terbaru;
+`peluang.pantauan_pasar`). Itu peringkat kejadian hari ini, BUKAN kandidat beli dan tidak masuk log/jurnal. Tiap nama diberi label dari uji historis (2014-2026, beli di buka besok setelah naik >=10%,
+volume >=2x, tutup dekat puncak, bersih biaya dan selip): **Sepi** (nilai transaksi rata-rata < Rp5 miliar: Rp1-5 miliar rata-rata -2,7% dalam 5 hari, jangan dibeli), **Rebound dalam** (>=40% di bawah puncak 52 minggu
+sebelum naik: -1,9%, selang 95% -3,6..-0,1), **Dekat puncak** (<20% di bawah puncak: +2,3%, selang +0,4..+4,5, tetapi hanya satu dari banyak kelompok yang diuji) dan **Campuran** (tanpa bukti).
+Alasan dibuat: saham seperti UVCR/RMKO/BOBA naik tinggi dan ada di Top Gainer, tetapi tidak di kandidat kita. Dari uji 7 Des 2026: sebagian besar pemenang 1-3 bulan adalah saham sepi (< Rp1 miliar/hari), yang
+likuid banyak berupa rebound dalam dari dasar pasar (IHSG terendah 3 Nov), dan kondisi awal 30 pemenang likuid hampir sama dengan saham lain (jarak puncak median -20% vs -21%), jadi pemenang tidak bisa dikenali dari bentuk grafik di awal.
+Breakout setelah terjadi pada semua saham rata-rata -0,3% (21 hari) dan -1,7% (63 hari); angka +4% sampai +14% pada pemenang hanyalah hasil memilih pemenang setelah kejadian. Peluang menandai pemenang likuid rata-rata di
+hari ke-11 dari 21, sehingga hanya menangkap sekitar seperlima gerakan; itu harga dari aturan pivot >= 3 hari dan naik 20-60% dari dasar. Keterbatasan: data lama condong ke saham yang masih tercatat; bila dibuka
+saat jam bursa, volume dan nilai hari ini belum final.
+
+Tes: 71 test (`tests/test_peluang.py` 42 + `tests/test_peluang_lengkap.py` 16 + `tests/test_pantauan.py` 13, tanpa jaringan, worksheet dipalsukan); seluruh suite 433 lolos.
 
 
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)

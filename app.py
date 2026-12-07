@@ -1354,6 +1354,12 @@ def _peluang_hitung(_price_data, _ihsg_df, kunci: str, nama_sektor: dict, total_
                              sertakan_awal=sertakan_awal, maks_posisi_pct=maks_posisi_pct, maks_likuid_pct=maks_likuid_pct)
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _pantauan_hitung(_price_data, kunci: str, kode_peluang: tuple, nama_sektor: dict):
+    # Peringkat Top Gainer/Value/Volume hari bursa terbaru + label dari uji historis (peluang.pantauan_pasar). Cache seperti _peluang_hitung.
+    return pel.pantauan_pasar(_price_data, kode_peluang=kode_peluang, nama_sektor=nama_sektor, top_n=20)
+
+
 with t_peluang:
     st.markdown("### 🎯 Peluang: saham yang 'mau naik' (sudah breakout atau belum)")
     st.caption("Mencari saham yang **mulai naik**, baik yang **sudah menembus puncak 20 hari (breakout)** maupun yang **baru naik dari dasar dan belum breakout**. "
@@ -1458,6 +1464,36 @@ with t_peluang:
                    "terendah 10 hari dan tidak pernah turun; tanpa target tetap; paling lama 90 hari. ⚠️ di tabel lengkap = jarak stop > 12%.")
         st.download_button("⬇️ Download Excel (tabel)", to_excel_bytes(_tampil, "Peluang"),
                            file_name=f"peluang_{datetime.now().strftime('%Y%m%d')}.xlsx", mime=XLSX_MIME, key="pel_dl_xlsx")
+
+    with st.expander("📡 Pantauan pasar: Top Gainer, Top Value, Top Volume (seperti di Stockbit)", expanded=False):
+        st.markdown("Daftar ini **hanya peringkat kejadian hari ini**, sama seperti preset Stockbit: saham yang sudah naik pasti ada di sini, apa pun sebabnya. "
+                    "Ini **bukan kandidat beli**. Setiap nama diberi label dari hasil uji historis supaya kelihatan mana yang realistis dan mana yang tidak. "
+                    "Hasil uji historis, **bukan saran investasi**. Bila dibuka saat jam bursa, angka hari ini belum final (volume dan nilai transaksi masih berjalan), "
+                    "jadi daftar paling berguna dibaca setelah pasar tutup.")
+        if not hasattr(pel, "pantauan_pasar"):
+            st.warning("Modul belum dimuat ulang di server. Buka Manage app > Reboot app.")
+        else:
+            _kode_pel = tuple(sorted(tabel_pel["Kode"])) if not tabel_pel.empty else ()
+            _pan = _pantauan_hitung(price_data, f"{len(price_data)}|{_tgl_pel}", _kode_pel, _sektor_map)
+            _pil = st.radio("Daftar", list(pel.DAFTAR_PANTAUAN), horizontal=True, key="pan_daftar")
+            _tp = _pan[_pil]
+            if _tp.empty:
+                st.info("Tidak ada data peringkat hari ini.")
+            else:
+                _hit = _tp["Label"].value_counts()
+                st.caption(f"Data sampai {_tgl_pel.date() if _tgl_pel is not None else '-'} · {len(_tp)} teratas · " +
+                           " · ".join(f"{k}: {int(_hit.get(k, 0))}" for k in [pel.LABEL_PUNCAK, pel.LABEL_REBOUND, pel.LABEL_SEPI, pel.LABEL_CAMPUR]))
+                _kol = [k for k in ["Kode", "Sektor", "Harga", "Naik %", "Volume x", "Nilai Hari Ini (Rp M)", "Nilai Rata-rata 20h (Rp M)",
+                                    "Jarak Puncak Sebelum Naik %", "Label", "Arah Bukti", "Kandidat Peluang"] if k in _tp.columns]
+                st.dataframe(_tp[_kol], use_container_width=True, hide_index=True, height=min(760, 60 + 36 * len(_tp)))
+            with st.expander("Arti label dan buktinya"):
+                for _lab in [pel.LABEL_PUNCAK, pel.LABEL_REBOUND, pel.LABEL_SEPI, pel.LABEL_CAMPUR]:
+                    _arah, _uraian = pel.BUKTI_PANTAUAN[_lab]
+                    st.markdown(f"- **{_lab}** ({_arah}): {_uraian}")
+                st.caption("Uji: beli di harga buka hari bursa berikutnya setelah saham naik >=10% dengan volume >=2x rata-rata dan tutup dekat puncak hari itu, "
+                           "data 2014-2026, sudah dipotong biaya dan selip. Label berlaku paling dekat untuk saham yang naik >=10% di Top Gainer; "
+                           "di Top Value dan Top Volume label hanya menunjukkan kondisi saham, bukan hasil uji langsung. Hasil per transaksi sangat lebar "
+                           "dan data lama condong ke saham yang masih tercatat.")
 
     with st.expander("🧪 Uji bersamaan: Peluang vs Kandidat lama (bukti live)", expanded=False):
         st.markdown("**Cara jalan:** bila log otomatis aktif (lihat bawah), tidak ada yang perlu dilakukan harian. Unduhan manual ini hanya cadangan: setelah pasar tutup, unduh log dan simpan di satu folder. Log memuat daftar **Peluang** dan "
