@@ -4145,7 +4145,13 @@ jadi aman dijalankan ulang atau pada hari libur bursa. Di tab Peluang > "Uji ber
 unggah CSV tetap tersedia sebagai cadangan. Butuh akun layanan Google berhak *editor* pada spreadsheet (untuk membuat worksheet) dan secret `STREAMLIT_SECRETS_TOML` yang sama dengan auto_backtest.yml.
 Tombol *Run workflow* di tab Actions bisa dipakai untuk uji sekali jalan. Kegagalan workflow ini tidak memengaruhi auto_backtest.yml.
 
-Tes: 49 test (`tests/test_peluang.py` 33 + `tests/test_peluang_lengkap.py` 16, tanpa jaringan, worksheet dipalsukan); seluruh suite 408 lolos.
+**Reviu 2026-12-07.** Dua kekeliruan ditemukan dan diperbaiki: (1) Stop Awal bisa jatuh di harga yang bukan kelipatan tick BEI (mis. Rp1.544; tick 500-2.000 = Rp5) sehingga tidak bisa
+dipesan - kini dibulatkan KE ATAS ke tick sah (`bulatkan_tick_atas`, selisih paling banyak satu tick, batas risiko 12% tetap terjaga); (2) saham yang bar terakhirnya > 5 hari kalender lebih tua dari
+bar terbaru pasar (suspensi/tidak aktif) tidak lagi menghasilkan sinyal basi. Diperiksa dan terbukti benar: evaluasi log dengan data harga Yahoo nyata (indeks tanpa zona waktu), kunci `Saham` Kandidat lama = kunci
+`price_data`. Belum terbukti: penulisan ke Google Sheets sungguhan (diuji dengan worksheet palsu). Catatan: log otomatis memuat Kandidat lama top 10 (seperti auto_run.py) sedangkan unduhan manual dari tab
+memuat sebanyak "jumlah kandidat tampil" di sidebar (bawaan 20).
+
+Tes: 58 test (`tests/test_peluang.py` 42 + `tests/test_peluang_lengkap.py` 16, tanpa jaringan, worksheet dipalsukan); seluruh suite 417 lolos.
 
 
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)

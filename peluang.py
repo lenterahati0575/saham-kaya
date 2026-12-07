@@ -23,6 +23,7 @@ MAKS_HARI = 90             # batas tahan simulasi (hari bursa)
 TRAIL_HARI = 10            # trailing = low 10 hari
 BIAYA_PP = 0.004           # biaya pulang-pergi
 SELIP = 0.0025             # selip per sisi (asumsi saham likuid sedang)
+BATAS_BASI_HARI = 5        # saham yang bar terakhirnya > 5 hari kalender lebih tua dari bar terbaru pasar dianggap tidak aktif
 BATAS_RISIKO_LEBAR = 0.12  # tandai bila jarak stop > 12% dari entry
 MAKS_POSISI_PCT = 20.0     # nilai satu posisi paling banyak 20% Total Equity (batas pengaman pilihan penulis, BUKAN hasil uji)
 MAKS_LIKUID_PCT = 2.0      # nilai satu posisi paling banyak 2% nilai transaksi harian rata-rata 20 hari (supaya bisa keluar tanpa menggeser harga)
@@ -143,6 +144,18 @@ def stop_awal(setup: str, f: dict) -> float:
     return entry - 2.0 * f["atr"]
 
 
+def tick_idx(harga: float) -> int:
+    """Kelipatan harga (tick size) di BEI: <200 -> 1; 200-<500 -> 2; 500-<2.000 -> 5; 2.000-<5.000 -> 10; >=5.000 -> 25."""
+    return 1 if harga < 200 else 2 if harga < 500 else 5 if harga < 2000 else 10 if harga < 5000 else 25
+
+
+def bulatkan_tick_atas(harga: float) -> float:
+    """Bulatkan KE ATAS ke kelipatan harga yang sah, supaya stop jatuh di harga yang bisa dipesan dan batas risiko 12% tidak terlampaui
+    (selisihnya paling banyak satu tick)."""
+    t = tick_idx(harga)
+    return float(np.ceil(harga / t - 1e-9) * t)
+
+
 def keyakinan(keadaan: str, setup: str, top5_momentum: bool) -> tuple[str, str]:
     """(tingkat, bukti). 'Tinggi' HANYA untuk 5 teratas momentum 60 hari saat IHSG BULL - satu-satunya kombinasi yang selang 95%-nya
     di atas nol di uji; itu pun menang hanya ~27% (untung dari sedikit trade besar). Selebihnya Sedang/Rendah."""
@@ -195,6 +208,9 @@ def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | N
         f = fitur_saham(df, ihc)
         if f is not None and f["nilai"] >= MIN_NILAI and f["close"] >= MIN_HARGA and np.isfinite(f["atr"]) and f["atr"] > 0:
             fitur[kode] = f
+    if fitur:   # buang saham yang bar terakhirnya jauh tertinggal dari pasar (suspensi/tidak diperdagangkan): sinyalnya basi
+        tgl_pasar = max(pd.Timestamp(f["tgl"]) for f in fitur.values())
+        fitur = {k: f for k, f in fitur.items() if pd.Timestamp(f["tgl"]) >= tgl_pasar - pd.Timedelta(days=BATAS_BASI_HARI)}
     top5 = set(sorted(fitur, key=lambda k: fitur[k]["ret60"], reverse=True)[:5])
     ret60_urut = pd.Series({k: fitur[k]["ret60"] for k in fitur}).rank(pct=True) if fitur else pd.Series(dtype=float)
     rows = []
@@ -205,7 +221,7 @@ def cari_kandidat(price_data: dict, ihsg_df: pd.DataFrame, nama_sektor: dict | N
             setup = TIPE_MOMENTUM
         if setup is None or (setup == TIPE_AWAL and not sertakan_awal):
             continue
-        sl = stop_awal(setup, f)
+        sl = bulatkan_tick_atas(stop_awal(setup, f))
         entry = f["close"]
         if sl >= entry:
             continue

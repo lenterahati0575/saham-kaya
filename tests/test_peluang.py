@@ -343,3 +343,26 @@ class TestContohBatasRugi:
         r = pd.Series({"Setup": pl.TIPE_PIVOT, "Harga": 1755.0, "Stop Awal": 1544.0, "Risiko %": 12.0, "Trailing (low 10 hari)": 1330.0, "Jarak High 20h %": -3.0,
                        "Pivot Low": 1330.0, "Umur Pivot (hari)": 20, "Naik dari Pivot %": 30.0, "ATR %": 4.0, "Bukti": "x"})
         assert "Hari-hari awal" in pl.penjelasan_kandidat(r, "BULL")["contoh"]
+
+
+class TestTickDanBasi:
+    def test_tick_idx(self):
+        assert [pl.tick_idx(x) for x in (50, 199, 200, 499, 500, 1999, 2000, 4999, 5000, 9000)] == [1, 1, 2, 2, 5, 5, 10, 10, 25, 25]
+
+    def test_bulatkan_tick_atas(self):
+        assert pl.bulatkan_tick_atas(1544.4) == 1545 and pl.bulatkan_tick_atas(1545) == 1545
+        assert pl.bulatkan_tick_atas(63.36) == 64 and pl.bulatkan_tick_atas(2481.6) == 2490 and pl.bulatkan_tick_atas(6336) == 6350
+        assert pl.bulatkan_tick_atas(300.0) == 300
+
+    def test_stop_di_tabel_kelipatan_tick_dan_batas_risiko_terjaga(self):
+        st, t = pl.cari_kandidat({"PVT": _saham_pivot()}, _ihsg_rebound())
+        for _, r in t.iterrows():
+            assert r["Stop Awal"] % pl.tick_idx(r["Stop Awal"]) == 0
+            assert r["Risiko %"] <= 12.0 + 1e-9
+
+    def test_saham_tidak_aktif_dibuang(self):
+        basi = _saham_breakout()
+        basi.index = basi.index - pd.Timedelta(days=30)      # data persis sama, tapi bar terakhirnya 30 hari lebih tua dari pasar
+        assert "BASI" in set(pl.cari_kandidat({"BASI": basi}, _ihsg_bull())[1]["Kode"])          # sendirian: tetap kandidat (pembanding)
+        st, t = pl.cari_kandidat({"BASI": basi, "BRK": _saham_breakout()}, _ihsg_bull())
+        assert "BASI" not in set(t["Kode"]) and "BRK" in set(t["Kode"])
