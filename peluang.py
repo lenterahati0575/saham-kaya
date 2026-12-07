@@ -252,6 +252,31 @@ def status_ringkas(row) -> str:
     return str(setup)
 
 
+def contoh_batas_rugi(harga: float, stop: float, lo10: float | None = None) -> str:
+    """Contoh PENGANDAIAN (bukan ramalan) jalannya batas rugi yang ikut naik, memakai harga beli dan stop saham itu. Angka lain diturunkan dari
+    harga beli dengan pengali tetap supaya contoh selalu masuk akal. Batas hanya naik; keluar saat harga menyentuh batas. Bila titik terendah 10 hari
+    saat ini masih di bawah stop awal (kasus umum pivot naik), ditunjukkan bahwa batas TIDAK ikut turun ke sana."""
+    def rp(x: float) -> str:
+        return f"Rp{x:,.0f}"
+
+    def pct(x: float) -> str:
+        return f"{(x / harga - 1) * 100:+.0f}%"
+    naik1, bawah1 = harga * 1.31, harga * 1.08      # harga naik 31%; titik terendah 10 hari terakhir ikut naik ke +8% dari harga beli
+    naik2, bawah2 = harga * 1.48, harga * 1.25
+    baris = [f"*Ini pengandaian supaya mudah dibayangkan, bukan ramalan harga.* Anda beli di {rp(harga)}, batas rugi awal {rp(stop)}.", ""]
+    if lo10 is not None and lo10 <= stop:
+        baris.append(f"- **Hari-hari awal.** Titik terendah 10 hari terakhir ({rp(lo10)}) masih di bawah batas awal. Batas **tetap {rp(stop)}**, tidak ikut turun ke {rp(lo10)}.")
+    baris += [
+        f"- **Harga naik ke {rp(naik1)}.** Dasar lama sudah lewat dari 10 hari, titik terendah 10 hari terakhir kini {rp(bawah1)}, lebih tinggi dari batas awal. "
+        f"Batas rugi **naik ke {rp(bawah1)}**. Kalau harga lalu turun dan kena batas ini, Anda keluar dengan untung sekitar {pct(bawah1)}, bukan rugi.",
+        f"- **Harga naik lagi ke {rp(naik2)}.** Titik terendah 10 hari kini {rp(bawah2)}. Batas rugi **naik ke {rp(bawah2)}** (untung terkunci sekitar {pct(bawah2)}).",
+        f"- **Harga turun sampai {rp(bawah2)}.** Batas kena, Anda jual. Hasilnya sekitar {pct(bawah2)} (belum termasuk biaya jual-beli).",
+        "",
+        f"**Kalau harga justru langsung turun** dan tidak pernah naik, batas tetap di {rp(stop)}. Anda jual di sana dan rugi sekitar {abs(stop / harga - 1) * 100:.0f}%.",
+    ]
+    return "\n".join(baris)
+
+
 def penjelasan_kandidat(row, keadaan: str) -> dict:
     """Penjelasan bahasa sehari-hari untuk satu kandidat (dipakai kartu rincian). Isinya HANYA fakta dari data + bukti uji;
     tanpa dugaan arah harga. Kunci: 'kenapa', 'rencana' (markdown berbutir), 'hati_hati' (daftar), 'bukti'."""
@@ -291,7 +316,7 @@ def penjelasan_kandidat(row, keadaan: str) -> dict:
     if float(row.get("ATR %", 0) or 0) >= 6:
         peringatan.append(f"Harga saham ini bergerak lincah (rata-rata {float(row['ATR %']):.1f}% per hari), jadi batas rugi mudah tersentuh.")
     peringatan.append("Dari 10 transaksi, rata-rata hanya 2-3 yang untung. Untungnya datang dari sedikit transaksi yang naik besar. Rugi 5-8 kali berturut-turut itu wajar.")
-    return {"kenapa": kenapa, "rencana": rencana, "hati_hati": peringatan, "bukti": str(row.get("Bukti", ""))}
+    return {"kenapa": kenapa, "rencana": rencana, "contoh": contoh_batas_rugi(harga, stop, lo10), "hati_hati": peringatan, "bukti": str(row.get("Bukti", ""))}
 
 
 # ---------------------------------------------------------------- rencana beli: batas jumlah posisi dan total risiko

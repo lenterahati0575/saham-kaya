@@ -217,7 +217,7 @@ class TestBacaDanUjiBersama:
         st, t = self._tabel(_ihsg_rebound())
         for _, r in t.iterrows():
             p = pl.penjelasan_kandidat(r, st["keadaan"])
-            assert set(p) == {"kenapa", "rencana", "hati_hati", "bukti"}
+            assert set(p) == {"kenapa", "rencana", "contoh", "hati_hati", "bukti"}
             assert f"{r['Stop Awal']:,.0f}" in p["rencana"] and "Tidak ada target jual" in p["rencana"]
             assert any("2-3 yang untung" in x for x in p["hati_hati"])
             assert "nan" not in (p["kenapa"] + p["rencana"]).lower()
@@ -324,3 +324,22 @@ class TestPenjelasanTrailing:
     def test_trailing_di_atas_stop_ikut_naik(self):
         r = pl.penjelasan_kandidat(self._row(1544.0, 1600.0), "REBOUND")["rencana"]
         assert "sudah di atas Rp1,544" in r and "1,600" in r and "masih di bawah" not in r
+
+
+class TestContohBatasRugi:
+    def test_contoh_pakai_angka_saham_dan_batas_hanya_naik(self):
+        c = pl.contoh_batas_rugi(1755.0, 1544.0, 1330.0)
+        assert "Rp1,755" in c and "Rp1,544" in c and "pengandaian" in c and "bukan ramalan" in c
+        assert "tetap Rp1,544" in c and "tidak ikut turun ke Rp1,330" in c                 # kondisi awal: low10 di bawah stop -> batas tidak turun
+        assert "nan" not in c.lower()
+        # batas di tiap langkah naik (2194 > 1895 > 1544) dan keluar dengan untung terkunci
+        assert c.index("Rp1,895") < c.index("Rp2,194") and "+25%" in c and "rugi sekitar 12%" in c
+
+    def test_tanpa_bagian_awal_bila_low10_sudah_di_atas_stop(self):
+        c = pl.contoh_batas_rugi(1755.0, 1544.0, 1600.0)
+        assert "Hari-hari awal" not in c and "Rp1,895" in c
+
+    def test_masuk_ke_penjelasan(self):
+        r = pd.Series({"Setup": pl.TIPE_PIVOT, "Harga": 1755.0, "Stop Awal": 1544.0, "Risiko %": 12.0, "Trailing (low 10 hari)": 1330.0, "Jarak High 20h %": -3.0,
+                       "Pivot Low": 1330.0, "Umur Pivot (hari)": 20, "Naik dari Pivot %": 30.0, "ATR %": 4.0, "Bukti": "x"})
+        assert "Hari-hari awal" in pl.penjelasan_kandidat(r, "BULL")["contoh"]
