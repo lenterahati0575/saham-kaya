@@ -310,3 +310,18 @@ class TestLotTerbatas:
         assert abs(r["Rugi bila Stop (Rp)"] - r["Lot"] * 100 * (r["Harga"] - r["Stop Awal"])) < 1
         st, t0 = pl.cari_kandidat({"BRK": _saham_breakout()}, _ihsg_bull())              # tanpa equity
         assert t0.iloc[0]["Lot"] is None and t0.iloc[0]["Nilai Posisi (Rp)"] is None
+
+
+class TestPenjelasanTrailing:
+    def _row(self, stop, lo10):
+        return pd.Series({"Setup": pl.TIPE_PIVOT, "Harga": 1755.0, "Stop Awal": stop, "Risiko %": 12.0, "Trailing (low 10 hari)": lo10, "Jarak High 20h %": -3.0,
+                          "Pivot Low": 1330.0, "Umur Pivot (hari)": 20, "Naik dari Pivot %": 30.0, "ATR %": 4.0, "Bukti": "x"})
+
+    def test_trailing_di_bawah_stop_dijelaskan_belum_berlaku(self):
+        r = pl.penjelasan_kandidat(self._row(1544.0, 1330.0), "REBOUND")["rencana"]
+        assert "belum naik" in r and "1,330" in r and "1,544" in r and "tidak pernah diturunkan" in r
+        assert "naikkan stop mengikuti" not in r
+
+    def test_trailing_di_atas_stop_ikut_naik(self):
+        r = pl.penjelasan_kandidat(self._row(1544.0, 1600.0), "REBOUND")["rencana"]
+        assert "sudah di atas stop awal" in r and "1,600" in r and "belum naik" not in r

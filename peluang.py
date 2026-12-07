@@ -269,9 +269,15 @@ def penjelasan_kandidat(row, keadaan: str) -> dict:
         kenapa = (f"Sudah turun dalam dari puncaknya, membentuk dasar (Rp{float(row['Pivot Low']):,.0f}) {int(row['Umur Pivot (hari)'])} hari lalu, "
                   f"lalu naik {float(row['Naik dari Pivot %']):.0f}% darinya dan kini di atas rata-rata 20 hari. "
                   f"Belum menembus puncak 20 hari: {abs(float(row['Jarak High 20h %'])):.1f}% lagi.")
+    lo10 = float(row["Trailing (low 10 hari)"])
+    if lo10 <= stop:
+        trail = (f"Stop awal ini belum naik: harga terendah 10 hari terakhir (Rp{lo10:,.0f}) masih di bawahnya, dan stop tidak pernah diturunkan. "
+                 f"Stop baru ikut naik setelah harga terendah 10 hari melewati Rp{stop:,.0f}, yaitu setelah harga naik cukup tinggi; sesudah itu terus mengikutinya.")
+    else:
+        trail = (f"Harga terendah 10 hari terakhir (Rp{lo10:,.0f}) sudah di atas stop awal, jadi sesudah masuk stop ikut naik ke sana dan seterusnya "
+                 f"mengikuti harga terendah 10 hari; stop tidak pernah diturunkan.")
     rencana = (f"Masuk di harga buka hari bursa berikutnya (acuan sekarang Rp{harga:,.0f}). Pasang stop di Rp{stop:,.0f}: bila kena, "
-               f"rugi sekitar {risiko:.1f}% ditambah biaya. Setelah masuk, naikkan stop mengikuti harga terendah 10 hari terakhir "
-               f"(kini Rp{float(row['Trailing (low 10 hari)']):,.0f}); stop tidak pernah diturunkan. Tidak ada target tetap; paling lama 90 hari.")
+               f"rugi sekitar {risiko:.1f}% ditambah biaya. {trail} Tidak ada target tetap; paling lama 90 hari.")
     peringatan = []
     if risiko > BATAS_RISIKO_LEBAR * 100:
         peringatan.append(f"Jarak stop {risiko:.1f}% lebar; kecilkan jumlah lot supaya rugi tetap sama.")
