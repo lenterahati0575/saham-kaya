@@ -12,7 +12,7 @@ import numpy as np
 from scipy import stats
 from scipy.stats import norm
 from screener import (DEFAULT_PARAMS, load_ticker_universe, get_price_history_with_report, build_screener_table,
-                      build_trade_candidates, build_simple_candidates, build_vcp_candidates, build_v_shape_candidates,
+                      build_trade_candidates, build_vcp_candidates, build_v_shape_candidates,
                       fetch_ihsg_history, market_regime, _donchian_levels, fetch_index_snapshot, ihsg_seasonality,
                       detect_open_ihsg_gaps, ihsg_gap_fill_stats, fetch_fundamental_snapshot,
                       build_rebound_berkualitas, arb_limit_pct, tambah_fundamental_arb,
@@ -24,7 +24,6 @@ from telegram_notify import send_telegram_message, format_watchlist_message
 from datetime import date as _date_cls
 _date_2027 = _date_cls(2027, 1, 1)
 import gsheet_journal as gj
-import simple_journal
 import indicators as ind
 import calculators as calc
 import sectors as sec
@@ -764,69 +763,6 @@ with st.sidebar:
                                          "58%) khusus utk trader modal kecil yang butuh frekuensi lebih "
                                          "sering - matikan checkbox ini kalau masih terasa terlalu sedikit.")
     st.divider()
-    st.subheader("🔬 Screener Sederhana")
-    filter_likuiditas_sederhana = st.checkbox(
-        "Wajib likuiditas tinggi (Value Traded >= Rp 3 M/hari) di Screener Sederhana",
-        value=True,
-        help="Gate yang SAMA dipakai tab Kandidat, TAPI baru ditemukan bahwa Screener "
-             "Sederhana sebelumnya TIDAK PERNAH cek ini sama sekali - saham tidak likuid "
-             "bisa lolos jadi kandidat tanpa disaring. Default AKTIF supaya konsisten "
-             "dgn tab Kandidat - matikan kalau kandidat terasa terlalu sedikit (belum "
-             "diuji dampaknya scr spesifik ke sistem ini, beda dari filter lain yang "
-             "sudah divalidasi lewat backtest).")
-    # User (2026-09-12): "berhari2 saya ikuti screener sederhana hampir tidak ada yang
-    # tertangkap. mungkin volume rasio perlu dicari idealnya" - diuji funnel dulu (data
-    # fresh 30 hari): syarat "Volume Ratio <= 1,0" terbukti PENGHALANG TERBESAR (-85,7%
-    # dari kandidat yg sudah lolos Breakout+Minervini). Lanjut diuji sweep PENUH (336
-    # saham/3 tahun, walk-forward, formula CURRENT - close_pos>=0.7, target 0.5x, SL cap
-    # 5%, exit 2-lapis+Sinyal Jual Dini SAMA persis dgn sistem live): hasilnya TRADE-OFF
-    # MONOTON bersih (BUKAN optimum interior spt SL cap di bawah) - makin longgar, makin
-    # banyak sinyal TAPI PF turun terus, TIDAK ADA titik ajaib yg dapat KEDUANYA. Volume
-    # TINGGI (kebalikannya, >=1.0) diuji juga sbg pembanding - JAUH lebih lemah (PF
-    # 2,84-3,47) - mengkonfirmasi ULANG volume RENDAH memang genuine edge, bukan cuma
-    # anggapan lama yg belum diuji ulang.
-    #   <=0.3: N=47   PF=33,35  avg+33,46%  WR=80,9%  (paling ketat, paling jarang)
-    #   <=0.5: N=60   PF=27,46  avg+33,34%  WR=76,7%
-    #   <=0.7: N=93   PF=28,71  avg+32,18%  WR=78,5%
-    #   <=1.0: N=168  PF=18,33  avg+22,71%  WR=75,6%  (DEFAULT/live sekarang)
-    #   <=1.3: N=260  PF=10,84  avg+15,53%  WR=70,8%  (~55% lebih sering, PF turun ~41%)
-    #   <=1.5: N=315  PF= 9,16  avg+13,43%  WR=69,5%  (~88% lebih sering, msh JAUH di atas
-    #                                                   breakeven & di atas Kandidat ~3-4x)
-    #   <=2.0: N=425  PF= 6,97  avg+10,79%  WR=66,1%
-    #   Tanpa syarat sama sekali: N=654  PF=5,30  avg+9,16%  WR=60,2%
-    # README > "Sweep Volume Ratio Screener Sederhana" utk detail lengkap.
-    volume_ratio_max_sederhana = st.slider(
-        "Batas Volume Ratio Screener Sederhana (volume HARUS di bawah nilai ini x rata-rata 20D)",
-        min_value=0.3, max_value=2.0, value=1.0, step=0.1,
-        help="Volume RENDAH saat breakout = inti keunggulan Screener Sederhana (BUKAN salah "
-             "ketik - kebalikan dari intuisi umum 'volume tinggi = konfirmasi kuat'). Makin "
-             "KECIL angka ini: sinyal makin JARANG tapi makin berkualitas (PF lebih tinggi). "
-             "Makin BESAR: sinyal lebih SERING tapi kualitas turun - trade-off MONOTON murni, "
-             "bukan ada titik 'terbaik' tunggal. Diuji (336 saham/3 tahun): 1,0 (default, "
-             "N=168/3th, PF=18,33) -> 1,3 (~55% lebih sering, PF=10,84) -> 1,5 (~88% lebih "
-             "sering, PF=9,16, masih jauh di atas breakeven). Naikkan kalau Bro merasa terlalu "
-             "jarang & siap terima kualitas sedikit lebih rendah (msh solid), turunkan kalau "
-             "mau lebih selektif.")
-    # User: "uji juga stop loss 3%,5%,10%" -> hasilnya TRADE-OFF nyata (bukan satu menang
-    # jelas spt volume/RR): makin longgar SL, makin tinggi winrate & avg return, TAPI makin
-    # rendah Profit Factor & makin besar rugi terburuk/trade. Awalnya dibuat selectbox 3
-    # pilihan tetap - user (2026-09-01): "mungkin dihilangkan saja pilihannya jadi ri
-    # risiko 0-10% bisa muncul bersamaan. cukup di nampaakn dikolam risiko berapa
-    # risikonya, saya bebas memilih" -> diganti slider bebas 1-10% (bukan dropdown
-    # terbatas), spy Bro bisa pilih PERSIS berapa % sendiri, bukan cuma 3 titik.
-    sl_cap_pct_sederhana_persen = st.slider(
-        "Batas SL Screener Sederhana (%)", min_value=1, max_value=10, value=5, step=1,
-        help="Diuji (336 saham/3 tahun, Breakout saja, walk-forward benar, target "
-             "proyeksi 0,5x, RR minimum 1,5x) - angka di bawah dari SEBELUM syarat 'Close "
-             "solid' ditambahkan (2026-09-12), belum diuji ulang per titik SL dgn filter "
-             "itu, anggap sbg estimasi arah: 3% = PF 12,27 (avg +14,44%, winrate 62,3%, "
-             "PALING stabil split-half). 5% = PF 12,49 (avg +18,51%, winrate "
-             "69,6% - default). 10% = PF 10,76 (avg +25,55%, winrate 74,1% TERTINGGI, "
-             "tapi rugi terburuk/trade jauh lebih besar). Makin longgar SL: winrate & avg "
-             "return naik, TAPI PF & rugi terburuk memburuk - pilih sesuai toleransi "
-             "risiko sendiri, bukan satu angka yang pasti 'terbaik'.")
-    sl_cap_pct_sederhana = sl_cap_pct_sederhana_persen / 100
-    st.divider()
     st.subheader("🔮 IHSG Gann + Time Cycle")
     st.caption("Sudah diuji historis (10 tahun IHSG) - hit rate-nya SETARA hari acak, bukan lebih akurat. "
                "Detail di tab 'IHSG Analysis'.")
@@ -1059,8 +995,8 @@ with exp_col2:
 # placeholder palsu spt BrokerAPI - beda kasus) siapa tahu berguna lagi nanti; data yang
 # SUDAH terlanjur tersimpan di Google Sheets TIDAK dihapus (bukan kewenangan/akses sesi
 # ini - hapus manual sendiri di sheet-nya kalau mau).
-t_kandidat, t_sederhana, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_options, t_tutorial = st.tabs([
-    "🏆 Kandidat", "🔬 Screener Sederhana", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
+t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_options, t_tutorial = st.tabs([
+    "🏆 Kandidat", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
     "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "🤖 ML Signal", "📉 Options", "📚 Tutorial"
 ])
 # Tab "Open=Low" & "Gap Up/Down" SETARA dgn "Kandidat" (bukan sub-menu tersembunyi di
@@ -1337,235 +1273,6 @@ with t_kandidat:
     chart_kode = st.selectbox("Pilih saham untuk melihat chart:", options=["-- Pilih Saham --"] + (show["Kode"].drop_duplicates().tolist() if not picks.empty else []), key="chart_selector")
     if chart_kode and chart_kode != "-- Pilih Saham --":
         embed_tradingview_chart(chart_kode, height=500)
-
-# ============================================================================
-# TAB: SCREENER SEDERHANA (pembanding) - user: "apakah perlu buat screener pembanding.
-# mungkin lebih sederhana tapi bisa winrate lebih tinggi dan buy/sellnya tepat", lalu
-# "target saya yang penting profit dengan risk rendah, tetap profesional", diminta jadi
-# "sistem screener terpisah yang jalan live" (bukan cuma backtest). Entry HANYA 3 syarat
-# (breakout + posisi 52-minggu + volume rendah, TANPA Score komposit) - lihat
-# screener.py::build_simple_candidates(). Jurnal & sheet Google Sheets TERPISAH
-# (simple_journal.py, "POSISI_SEDERHANA") - supaya bisa dibandingkan apel-ke-apel dgn
-# sistem utama scr live, bukan cuma backtest sekali jalan.
-#
-# TAMPILAN SENGAJA MINIMAL (user: "mungkin versi baru tidak perlu banyak header, kecuali
-# sudah sukses bisa migrasi yang lama") - kolom secukupnya saja, BUKAN semua kolom yang
-# ada di tab Kandidat. Baru ditambah kalau screener ini terbukti bagus & dipertimbangkan
-# utk migrasi sistem utama.
-# ============================================================================
-with t_sederhana:
-    st.markdown("### 🔬 Screener Sederhana (Pembanding)")
-    # ZigZag DIHAPUS (2026-09-01, user: "hapus zigzat, kalau itu yang terbaik") - sempat
-    # ada jalur entry KEDUA (pivot reversal), TAPI skrip backtest yg memvalidasinya
-    # ternyata ada bug lookahead (pivot dikonfirmasi pakai data 3 tahun ke depan) yg
-    # melebih-lebihkan frekuensi sinyalnya 6x. Diuji ULANG walk-forward yg benar: ZigZag
-    # SENDIRIAN cuma N=23/3th (langka), PF 2,40, win rate 39,1%, paruh kedua malah NEGATIF
-    # - sampel terlalu kecil utk dipercaya. Breakout (yg SEKARANG satu-satunya jalur di
-    # sini) jauh lebih kuat & stabil.
-    # SYARAT "CLOSE SOLID" DITAMBAHKAN (2026-09-12, user tunjukkan MGNA: puncak intraday
-    # +33,8%, tutup cuma +4,41% - "fade" besar) - Close hari breakout wajib di 30% teratas
-    # rentang High-Low hari itu (ARA/limit terkunci dihitung solid). DIUJI: PF 12,49->18,33
-    # (+47%), avg +18,51%->+22,71%, win rate 70%->76%, N 204->169 (18,5% hari ada sinyal),
-    # split-half MEMBAIK di kedua paruh (+21,7%/+23,8%). Detail lengkap di screener.py::
-    # build_simple_candidates() & README.
-    # Statistik SL cap di bawah BELUM diuji ulang dgn syarat close_pos ini (masih dari
-    # sebelum 2026-09-12) - anggap sbg estimasi arah, bukan angka final - README > "SL
-    # Cap: Trade-off Risk vs Return".
-    _stat_sl_cap = {
-        3: "avg +14,44%/trade, win rate 62,3%, Profit Factor 12,27, paling stabil (+14,38%/+14,51%) (blm diuji ulang dgn syarat Close solid)",
-        5: "avg +22,71%/trade, win rate 76%, Profit Factor 18,33 (SUDAH termasuk syarat Close solid)",
-        10: "avg +25,55%/trade, win rate 74,1% (tertinggi), Profit Factor 10,76 (blm diuji ulang dgn syarat Close solid)",
-    }
-    _stat_sl_cap_teks = _stat_sl_cap.get(
-        sl_cap_pct_sederhana_persen,
-        "belum diuji persis di angka ini - arah umumnya: makin longgar (mendekati 10%) "
-        "winrate & avg return naik tapi PF & rugi terburuk memburuk, makin ketat "
-        "(mendekati 1%) sebaliknya (lihat 3%/5%/10% di bawah sbg titik acuan)")
-    st.caption("Entry: **Breakout** (harga > Donchian High 20-hari + posisi 52-minggu "
-               f"wajib lolos + Volume Ratio <= {volume_ratio_max_sederhana:.1f} (bisa "
-               "diubah di sidebar - volume RENDAH, bukan tinggi) + Close solid/tidak fade "
-               "- di 30% teratas rentang High-Low hari itu), RR minimum 1,5x. Target = "
-               "proyeksi 0,5x rentang Donchian. "
-               f"SL dibatasi {sl_cap_pct_sederhana*100:.0f}% (bisa diubah di "
-               "sidebar). Keluar: Sinyal Jual Dini (turun >=5% dari puncak sejak dibeli, "
-               "sambil masih profit) + kunci untung 2 lapis (sebelum & sesudah Target "
-               "tercapai). Diuji dgn batas realistis 5 posisi baru/hari (336 "
-               f"saham/3 tahun, walk-forward): {_stat_sl_cap_teks}. "
-               "Dibandingkan LIVE di sini dgn jurnal & sheet Google Sheets terpisah dari "
-               "sistem utama.")
-
-    cands_sederhana = build_simple_candidates(
-        table, price_data, top_n=int(jumlah_kandidat_tampil),
-        total_equity=total_equity_now, risk_pct=risk_pct_per_trade,
-        min_value_traded=(DEFAULT_PARAMS["min_value_traded"] if filter_likuiditas_sederhana else 0),
-        sl_cap_pct=sl_cap_pct_sederhana,
-        volume_ratio_max=volume_ratio_max_sederhana,
-    )
-    if cands_sederhana.empty:
-        st.info("Tidak ada kandidat Breakout + posisi 52-minggu hari ini.")
-    else:
-        tampil_sederhana = cands_sederhana.rename(columns={"Saham": "Kode"})
-        st.caption("💧 **Hari Likuid (20h)**: dari 20 hari bursa terakhir, berapa hari Value Traded "
-                   "HARIANNYA SENDIRI (bukan rata-rata) sudah >= Rp3 M - rendah = kemungkinan "
-                   "likuiditasnya 'meledak sewaktu-waktu', lebih sulit keluar posisi. INFO saja, "
-                   "nilai sendiri sebelum beli.")
-        kolom_tampil_sederhana = [c for c in ["Kode", "Tipe Sinyal", "Entry", "Target", "Stop Loss", "% SL", "RR", "Hari Likuid (20h)", "Lot", "Chart"]
-                                  if c in tampil_sederhana.columns]
-        dataframe_with_chart(tampil_sederhana[kolom_tampil_sederhana], kode_col="Kode",
-                              height=350, key="df_sederhana")
-        overlay_fundamental_arb(cands_sederhana, "Saham", "Entry", "sederhana")
-
-        # Checklist per kandidat (2026-09-01, user cerita sering RAGU membeli walau
-        # sistem sudah teruji, minta "kiat" -> ditawarkan checklist otomatis, user: "mau").
-        # Tujuannya BEHAVIORAL, bukan filter tambahan (semua baris di sini SUDAH lolos
-        # SEMUA syarat scr program, checklist ini cuma menampilkan itu EKSPLISIT satu-satu)
-        # - biar user tidak perlu "mengevaluasi ulang" scr mental tiap kali mau beli, yang
-        # justru berisiko jadi keputusan LUAR sistem yang belum teruji (lihat README >
-        # "Bug Lookahead..." soal 'jangan tambah pertimbangan yang belum diuji'). Sengaja
-        # default collapsed - checklist SUSULAN, bukan ganti tabel di atas.
-        for _, _row in cands_sederhana.iterrows():
-            with st.expander(f"📋 Checklist: {_row['Saham']}"):
-                _lot_line = (f"\n- ✅ **Lot: {int(_row['Lot'])}** sesuai Risiko per Trade "
-                             f"Anda ({risk_pct_per_trade:.1f}% dari equity)" if "Lot" in _row and pd.notna(_row.get("Lot")) else "")
-                st.markdown(
-                    f"- ✅ **Breakout**: Harga (Rp{_row['Entry']:,.0f}) sudah menembus Donchian High 20-hari\n"
-                    f"- ✅ **Posisi 52-minggu (Minervini)**: lolos\n"
-                    f"- ✅ **Volume rendah**: hari ini di bawah rata-rata 20 hari\n"
-                    f"- ✅ **Close solid**: penutupan di 30% teratas rentang High-Low hari ini "
-                    "(bukan fade/dibuang sebelum tutup)\n"
-                    f"- ✅ **RR {_row['RR']}x** (minimum 1,5x)\n"
-                    f"- ✅ **Stop Loss Rp{_row['Stop Loss']:,.0f}** ({_row['% SL']}% risiko dari entry)"
-                    f"{_lot_line}\n\n"
-                    "Semua syarat di atas sudah lolos otomatis - saham ini TIDAK butuh "
-                    "pertimbangan tambahan dari Anda. Sistem ini teruji PF 18,33, win rate "
-                    "76% dari 169 sinyal nyata (336 saham/3 tahun, walk-forward). Kalau "
-                    "ragu: keraguan yang tidak berdasar aturan di atas justru menjalankan "
-                    "strategi LAIN yang belum diuji, bukan strategi yang PF 18,33 ini."
-                )
-                # Peringatan pasang Stop Order SUNGGUHAN (2026-09-09, user cerita nyata:
-                # floating loss FPNI -17%/MDIA -10% jauh melewati SL manapun yang diuji,
-                # krn SL-nya "di kepala" - dipantau manual, begitu lepas pantau harga
-                # terjun tanpa ada yang mengeksekusi. SL cap berapa pun (2%/5%/10%) TIDAK
-                # ada gunanya kalau bukan ORDER SUNGGUHAN ke broker - beda dari poin
-                # checklist lain di atas (yang soal KRITERIA sinyal), ini soal EKSEKUSI.
-                st.warning(
-                    f"⚠️ **Pasang Stop Order SEKARANG di Rp{_row['Stop Loss']:,.0f}** - jangan "
-                    "andalkan pantau manual. SL cuma efektif kalau jadi order SUNGGUHAN ke "
-                    "broker (Stop Order/Trigger Order), bukan rencana di kepala - begitu Anda "
-                    "lepas pantau, tidak ada yang mengeksekusi rencana itu."
-                )
-
-    # VCP (Volatility Contraction Pattern) - jalur entry TERPISAH dari Breakout di atas
-    # (2026-09-06, user cerita kisah sukses "David Noah, beli saat masih konsolidasi").
-    # DIUJI gabung dgn Breakout (share slot) TERBUKTI mengencerkan Breakout - user pilih
-    # "opsi 3": tetap TERPISAH, TIDAK berbagi slot/tabel, supaya Breakout di atas TIDAK
-    # terpengaruh sama sekali (termasuk saat syarat "Close solid" ditambahkan belakangan
-    # ke Breakout, 2026-09-12 - VCP TIDAK ikut berubah). Lihat screener.py::
-    # build_vcp_candidates() utk detail lengkap hasil uji (PF 1,89, N=549, median POSITIF
-    # +0,77% - lebih lemah dari Breakout tapi genuinely stabil, bukan noise).
-    st.divider()
-    with st.expander("🔎 VCP (Konsolidasi) - Opsional, Terpisah dari Breakout di Atas"):
-        st.caption("Entry saat saham SEDANG konsolidasi kuat (rentang harian menyempit "
-                   ">=30% dibanding 10 hari sebelumnya) + posisi 52-minggu + volume rendah, "
-                   "RR minimum 1,5x - SAMA syarat dgn Breakout (KECUALI syarat Close solid, "
-                   "belum diuji utk VCP), cuma beda pemicu (konsolidasi, bukan tembus high). "
-                   "Diuji (336 saham/3 tahun, walk-forward): N=549, avg "
-                   "+1,42%/trade, median +0,77%, win rate 54,6%, Profit Factor 1,89, stabil "
-                   "membaik di kedua paruh waktu - JAUH lebih lemah dari Breakout (PF 18,33) "
-                   "TAPI genuinely positif, bukan sekadar kebetulan sampel kecil. Jurnal & "
-                   "Lot TIDAK otomatis tercatat terpisah - kalau mau eksekusi, catat manual "
-                   "di Jurnal Real dgn kode saham yang sama.")
-        cands_vcp = build_vcp_candidates(
-            table, price_data, top_n=int(jumlah_kandidat_tampil),
-            total_equity=total_equity_now, risk_pct=risk_pct_per_trade,
-            min_value_traded=(DEFAULT_PARAMS["min_value_traded"] if filter_likuiditas_sederhana else 0),
-            sl_cap_pct=sl_cap_pct_sederhana,
-        )
-        if cands_vcp.empty:
-            st.info("Tidak ada kandidat VCP hari ini.")
-        else:
-            tampil_vcp = cands_vcp.rename(columns={"Saham": "Kode"})
-            kolom_tampil_vcp = [c for c in ["Kode", "Tipe Sinyal", "Entry", "Target", "Stop Loss", "% SL", "RR", "Hari Likuid (20h)", "Lot", "Chart"]
-                                 if c in tampil_vcp.columns]
-            dataframe_with_chart(tampil_vcp[kolom_tampil_vcp], kode_col="Kode",
-                                  height=300, key="df_vcp")
-
-    # SINYAL JUAL (SAMA fitur dgn tab Kandidat, README > "Sinyal Jual Tampil Langsung di
-    # Tab Kandidat") - user: "lakukan juga discreener sederhana."
-    if simple_journal.is_configured():
-        try:
-            price_lookup_sj = dict(zip(table["Kode"], table["Harga"])) if not table.empty else {}
-            hl_lookup_sj = {kode: (float(df["High"].iloc[-1]), float(df["Low"].iloc[-1]))
-                            for kode, df in price_data.items() if df is not None and not df.empty}
-            sinyal_jual_ss = simple_journal.preview_sinyal_jual_dini(price_lookup_sj, hl_lookup_sj)
-        except Exception as e:
-            sinyal_jual_ss = pd.DataFrame()
-            st.divider()
-            st.error(f"❌ Gagal memuat Sinyal Jual: {e}")
-        else:
-            st.divider()
-            st.markdown("""<div style="background:#7f1d1d;border-radius:8px;padding:10px 14px;margin-bottom:10px;border:1px solid #dc2626;">
-<div style="font-size:16px;font-weight:800;color:#fff;letter-spacing:0.3px;">🔴 SINYAL JUAL - Posisi Sudah Profit, Mulai Turun</div>
-<div style="font-size:12px;color:#fecaca;margin-top:3px;">Saham ini pernah muncul BUY di sini & masih OPEN - harga sekarang sudah turun cukup jauh dari puncaknya sejak dibeli, TAPI masih untung. Berpotensi lanjut turun - segera evaluasi.</div>
-</div>""", unsafe_allow_html=True)
-            if sinyal_jual_ss.empty:
-                st.info("Tidak ada posisi OPEN yang memenuhi kriteria Sinyal Jual Dini saat ini "
-                        "(turun >=5% dari puncak sejak dibeli, sambil masih profit).")
-            else:
-                tampil_jual_ss = sinyal_jual_ss.copy()
-                for col in ["Harga Beli", "Harga Sekarang", "Puncak Sejak Beli"]:
-                    tampil_jual_ss[col] = tampil_jual_ss[col].map(lambda x: f"Rp{x:,.0f}")
-                for col in ["Turun dari Puncak (%)", "P&L Saat Ini (%)"]:
-                    tampil_jual_ss[col] = tampil_jual_ss[col].map(lambda x: f"{x:+.2f}%")
-                st.dataframe(tampil_jual_ss, use_container_width=True, hide_index=True, key="df_sinyal_jual_sederhana")
-                if st.button("🔴 Proses Sinyal Jual Sekarang (Sederhana)", key="btn_proses_jual_dini_sederhana"):
-                    with st.spinner("Menutup posisi yang memenuhi Sinyal Jual Dini..."):
-                        diproses_ss = simple_journal.auto_close_positions(price_lookup_sj, hl_lookup_sj)
-                    if diproses_ss:
-                        st.success(f"✅ Ditutup: {', '.join(diproses_ss)}")
-                        st.rerun()
-                    else:
-                        st.info("Tidak ada yang berubah (harga mungkin sudah bergerak sejak tabel di atas dimuat).")
-
-    st.divider()
-    if not simple_journal.is_configured():
-        st.warning("Jurnal Screener Sederhana disimpan di Google Sheets - belum terhubung. "
-                   "Isi `gcp_service_account` dan `GOOGLE_SHEET_ID` di Settings > Secrets.")
-    else:
-        col_ss1, col_ss2 = st.columns(2)
-        with col_ss1:
-            if st.button("🟢 Buka Posisi (Sederhana)", key="btn_buka_sederhana"):
-                with st.spinner("Membuka posisi..."):
-                    try:
-                        opened = simple_journal.open_positions_from_candidates(
-                            cands_sederhana, max_new_per_day=int(max_posisi_per_hari))
-                        st.success(f"✅ Dibuka: {', '.join(opened)}" if opened else "Tidak ada posisi baru dibuka.")
-                    except Exception as e:
-                        st.error(f"Gagal buka posisi: {e}")
-        with col_ss2:
-            if st.button("🔴 Cek TP/SL (Sederhana)", key="btn_cek_sederhana"):
-                with st.spinner("Mengecek posisi..."):
-                    try:
-                        price_lookup_ss = dict(zip(table["Kode"], table["Harga"]))
-                        hl_lookup_ss = {kode: (float(df_p["High"].iloc[-1]), float(df_p["Low"].iloc[-1]))
-                                        for kode, df_p in price_data.items() if df_p is not None and not df_p.empty}
-                        closed = simple_journal.auto_close_positions(price_lookup_ss, hl_lookup_ss)
-                        st.success(f"✅ Ditutup: {', '.join(closed)}" if closed else "Tidak ada posisi yang perlu ditutup.")
-                    except Exception as e:
-                        st.error(f"Gagal cek posisi: {e}")
-
-        positions_sederhana = simple_journal.load_positions()
-        if not positions_sederhana.empty:
-            stats_sederhana = simple_journal.summarize(positions_sederhana)
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Total Posisi", stats_sederhana["total"])
-            c2.metric("OPEN", stats_sederhana["open"])
-            c3.metric("Win Rate", f"{stats_sederhana['winrate']:.1f}%")
-            c4.metric("Total P&L (%)", f"{stats_sederhana['total_pnl_pct']:+.1f}%")
-            st.dataframe(positions_sederhana.sort_values("Tanggal Open", ascending=False),
-                        use_container_width=True, hide_index=True, height=350)
-        else:
-            st.info("Belum ada posisi tercatat di jurnal Screener Sederhana.")
 
 # ============================================================================
 # TAB: OPEN=LOW (Shaven Bottom) - EKSPLORATIF. Konfirmasi order book "Makan Kanan"
@@ -2340,10 +2047,6 @@ with t_perf:
 
                 _sistem = {"Kandidat Swing (SWING)": _filter_papan(positions_perf[_kolom_tipe == "SWING"], hari_sama=True),
                            "Kandidat Mode Pemulihan (SWING-PEMULIHAN)": _filter_papan(positions_perf[_kolom_tipe == TIPE_SWING_PEMULIHAN], hari_sama=True)}
-                try:
-                    _sistem["Screener Sederhana"] = _filter_papan(simple_journal.load_positions()) if simple_journal.is_configured() else pd.DataFrame()
-                except Exception:
-                    _sistem["Screener Sederhana"] = pd.DataFrame()
                 _ps = papan_skor(_sistem, _ihsg_sc["Close"] if not _ihsg_sc.empty else pd.Series(dtype=float))
                 _ps_tampil = pd.DataFrame({
                     "Sistem": _ps["Sistem"], "Regime saat Entry": _ps["Regime Entry"], "N Tutup": _ps["N"].fillna(0).astype(int),
@@ -2358,8 +2061,7 @@ with t_perf:
                            "hari bursa SEBELUM entry: BULLISH (>MA50), PEMULIHAN (<=MA50 tapi rebound >=8% dari dasar 20 hari), BEARISH. "
                            "**CI 95%** = rentang kemungkinan win rate sebenarnya - dgn 10 trade lebarnya ~30-83%, jadi 'Belum cukup' (<30 "
                            "trade/kelompok) berarti JANGAN disimpulkan apa-apa dulu. Pembanding backtest (bukan janji): Kandidat dgn exit "
-                           "sekarang WR ~60% & PF ~2,05 (614 sinyal/3 th; bullish 2,27, bearish 1,50); Screener Sederhana PF 18,3 (3 th) "
-                           "tetapi ~6,8 di 10 th. Hasil live biasanya lebih rendah dari backtest (eksekusi, slippage).")
+                           "sekarang WR ~60% & PF ~2,05 (614 sinyal/3 th; bullish 2,27, bearish 1,50). Hasil live biasanya lebih rendah dari backtest (eksekusi, slippage).")
             except Exception as e:
                 st.caption(f"⚠️ Papan Skor tidak dapat dihitung: {e}")
 
@@ -3184,7 +2886,7 @@ with t_fundamental:
         st.markdown("### 📉 V-Shape Recovery (Deep Value, Horizon s.d. 1 Tahun)")
         st.caption("Saham yang turun DALAM dari puncak 1 tahun terakhir & mulai stabil (tidak "
                    "bikin low baru) - beli sekarang, target = harga puncak sebelum turun. BEDA "
-                   "TOTAL dari tab Kandidat/Screener Sederhana (itu momentum jangka pendek 15 "
+                   "TOTAL dari tab Kandidat (itu momentum jangka pendek 15 "
                    "hari, ini deep value jangka s.d. 1 tahun) - TIDAK ada SL/target ala swing di "
                    "sini, murni \"beli murah, tunggu pulih\".")
         st.caption("⚠️ **Diuji (336 saham/3 tahun, walk-forward)**: avg +62,16%/trade, win rate "

@@ -4085,6 +4085,16 @@ selang R di atas nol) tidak terpenuhi, sedangkan bukti terbaru berlawanan. Catat
 
 Temuan uji yang tetap berlaku: NR7 dan aturan 6 candle tidak bermanfaat; memilih saham dengan stop kecil dulu tidak terbukti; Top Gainer harian hanyalah peringkat kejadian (pemenang 1-3 bulan tidak bisa dikenali dari bentuk grafik di awal; breakout setelah terjadi pada semua saham rata-rata -0,3% per 21 hari dan -1,7% per 63 hari).
 
+## Screener Sederhana DIHAPUS (2026-12-08)
+
+Tab "🔬 Screener Sederhana" (Breakout + posisi 52-minggu + volume rendah, SL dibatasi, jurnal sendiri) **dihapus atas permintaan user pada 8 Des 2026**.
+
+**Yang dihapus:** tab dan kontrol sidebar-nya (likuiditas, batas Volume Ratio, batas SL), `build_simple_candidates()` di `screener.py` beserta kelas tesnya, `simple_journal.py` beserta tesnya,
+langkah "Auto-BUY/Auto-SELL Screener Sederhana" di `auto_run.py` (workflow `auto_backtest.yml` tetap jalan untuk Kandidat), dan baris "Screener Sederhana" di Papan Skor tab Performance.
+**Yang tetap:** tab Kandidat dan tab lain, sistem VCP (`build_vcp_candidates`), serta seluruh logika Kandidat.
+**Data:** worksheet `POSISI_SEDERHANA` di Google Sheet TIDAK dihapus. Posisi berstatus OPEN di sana tidak lagi ditutup otomatis (hapus atau abaikan manual). Bagian README di atas yang membahas uji Screener Sederhana dibiarkan sebagai catatan sejarah penelitian.
+**Memulihkan:** kode lengkap ada di riwayat git, commit `dcb057e` (versi terakhir di `main` sebelum penghapusan), mis. `git checkout dcb057e -- simple_journal.py tests/test_simple_journal.py`; fungsi `build_simple_candidates` dan blok tab di `app.py`/`auto_run.py` perlu diambil dari commit yang sama.
+Tes: seluruh suite 306 lolos.
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash
