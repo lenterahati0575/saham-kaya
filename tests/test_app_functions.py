@@ -5,8 +5,7 @@ app.py TIDAK bisa di-import biasa (`import app`) karena berisi kode level-atas y
 langsung jalan begitu file dibuka - fetch data live, baca st.secrets, render UI, dst.
 Modul ini mengekstrak definisi fungsi yang dibutuhkan lewat AST (baca source, ambil
 node FunctionDef yang namanya cocok, compile & exec di namespace terbatas) - supaya
-bisa dites TANPA menjalankan seluruh aplikasi. Pola ini juga dipakai skrip backtest
-ML Signal (lihat riwayat validasi di README).
+bisa dites TANPA menjalankan seluruh aplikasi.
 """
 import ast
 import math
@@ -20,14 +19,12 @@ import pytest
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 
 _NEEDED_FUNCS = {
-    "calculate_atr", "ml_signal_predict", "validate_order",
+    "calculate_atr", "validate_order",
     "format_countdown", "moon_phase", "fibonacci_retracement",
     "to_csv_excel_id",
 }
-# Konstanta level-modul yang dipakai fungsi di atas (mis. ml_signal_predict butuh
-# _ML_SIGNAL_BACKTEST_STATS) - kalau tidak ikut di-extract, NameError di dalam fungsi
-# akan tertelan diam-diam oleh try/except-nya dan cuma kelihatan sebagai return None.
-_NEEDED_CONSTANTS = {"_ML_SIGNAL_BACKTEST_STATS"}
+# Konstanta level-modul yang dipakai fungsi di atas (saat ini tidak ada).
+_NEEDED_CONSTANTS: set = set()
 
 
 def _extract_functions():
@@ -51,7 +48,6 @@ def _extract_functions():
 
 _FN = _extract_functions()
 calculate_atr = _FN["calculate_atr"]
-ml_signal_predict = _FN["ml_signal_predict"]
 validate_order = _FN["validate_order"]
 format_countdown = _FN["format_countdown"]
 moon_phase = _FN["moon_phase"]
@@ -78,51 +74,6 @@ class TestCalculateATR:
         df.loc[df.index[-1], ["High", "Low"]] = [1050.0, 950.0]  # range 100 di hari terakhir
         atr = calculate_atr(df, period=14)
         assert atr > 0
-
-
-class TestMLSignalPredict:
-    def test_data_kurang_return_none(self):
-        df = _flat_ohlcv(10)
-        assert ml_signal_predict(df, lookback=20) is None
-
-    def test_uptrend_kuat_score_tinggi_dan_win_rate_terisi(self):
-        idx = pd.date_range("2024-01-01", periods=80, freq="B")
-        close = np.linspace(1000, 1400, 80)  # uptrend tegas
-        df = pd.DataFrame({"Open": close, "High": close * 1.01, "Low": close * 0.99,
-                            "Close": close, "Volume": np.full(80, 3_000_000.0)}, index=idx)
-        sig = ml_signal_predict(df, lookback=20)
-        assert sig is not None
-        assert sig["score"] >= 1  # uptrend jelas -> trend_score & momentum_score positif
-        assert 0 <= sig["hist_win_rate"] <= 100
-        # confidence yang ditampilkan HARUS sama dengan win rate historis (bukan lagi
-        # rumus agreement*25 yang tidak divalidasi - lihat catatan di ml_signal_predict)
-        assert sig["confidence"] == round(sig["hist_win_rate"])
-
-    def test_harga_flat_dapat_score_1_bukan_0(self):
-        """Kuirk yang ditemukan lewat test ini: harga benar-benar flat TIDAK menghasilkan
-        Score=0/NETRAL seperti intuisi awal - karena vol_regime_score selalu +1 kalau ATR
-        rendah (volatilitas rendah dianggap "baik" di ensemble ini terlepas arah), jadi
-        baseline Score untuk data flat adalah 1 ("CUKUP KUAT"), bukan 0. Dicatat di sini
-        supaya kalau kelak ada yang "memperbaiki" jadi 0, ketahuan itu perubahan berarti."""
-        df = _flat_ohlcv(80, price=1000.0)
-        sig = ml_signal_predict(df, lookback=20)
-        assert sig is not None
-        assert sig["score"] == 1
-        assert sig["signal"] == "🟡 CUKUP KUAT (relatif)"
-
-    def test_hist_avg_return_selalu_dalam_rentang_backtest(self):
-        # Kalibrasi empiris (README > Backtest Historis: ML Signal) di rentang -3..6,
-        # avg_return_10d antara +0.32% (Score=0) dan +2.42% (Score=6) - SEMUA positif,
-        # karena drift pasar umum. Pastikan tidak ada nilai di luar rentang itu.
-        idx = pd.date_range("2024-01-01", periods=80, freq="B")
-        for step in [-2, -0.5, 0, 0.5, 2, 5]:
-            close = 1000 + np.arange(80) * step
-            close = np.clip(close, 1, None)
-            df = pd.DataFrame({"Open": close, "High": close * 1.02, "Low": close * 0.98,
-                                "Close": close, "Volume": np.full(80, 3_000_000.0)}, index=idx)
-            sig = ml_signal_predict(df, lookback=20)
-            if sig:
-                assert 0.30 <= sig["hist_avg_return_10d"] <= 2.45
 
 
 class TestValidateOrder:

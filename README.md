@@ -4106,6 +4106,14 @@ hanya menentukan urutan antar saham ber-RR dan Momentum 5 Hari sama, dampaknya p
 **Yang tetap:** tab Kandidat dan semua tab lain; komentar sejarah yang menyebut VCP di `app.py`; bagian README lama yang membahas uji VCP (catatan riset).
 **Memulihkan:** kode lengkap ada di riwayat git, commit `0a9ac8b` (versi terakhir sebelum penghapusan ini; branch `fitur/hapus-screener-sederhana`) atau, bila sudah digabung, di `main` sebelum commit penghapusan ini.
 Tes: seluruh suite 289 lolos.
+## Tab ML Signal DIHAPUS (2026-12-08)
+
+Tab "🤖 ML Signal" (ensemble teknikal rule-based: Trend MA + Momentum + Volume + Volatilitas, skor -3..6 dengan win rate historis per skor) **dihapus atas permintaan user pada 8 Des 2026**.
+
+**Yang dihapus:** tab, fungsi `ml_signal_predict()` dan tabel kalibrasi `_ML_SIGNAL_BACKTEST_STATS` di `app.py`, serta `TestMLSignalPredict` di `tests/test_app_functions.py`.
+**Yang tetap:** `calculate_atr()` (dipakai bagian lain), tab Kandidat dan tab lain. Bagian README lama yang membahas validasi ML Signal dibiarkan sebagai catatan riset.
+**Memulihkan:** kode lengkap ada di riwayat git, commit `fcb62d1` (versi terakhir di `main` sebelum penghapusan ini).
+Tes: seluruh suite 285 lolos.
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash

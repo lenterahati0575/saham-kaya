@@ -417,58 +417,6 @@ def fetch_sentiment_news():
     else: overall = "🔴 BEARISH"; color = "#dc2626"
     return {"items": news_items, "positive": pos, "negative": neg, "neutral": neu, "score": round(sentiment_score, 1), "overall": overall, "color": color, "is_fallback": is_fallback}
 
-# Kalibrasi EMPIRIS dari backtest walk-forward (bukan tebakan): 615 saham x 5 tahun,
-# forward return 10 hari sesudah tiap titik skor, step 5 hari bursa, TANPA lookahead
-# (skor di titik t cuma pakai data sampai t, exact sama seperti compute_metrics di
-# screener.py). Hasil dicek stabil di IN-SAMPLE vs OUT-OF-SAMPLE (split waktu) -
-# urutan Score rendah->tinggi tetap konsisten naik di kedua periode, jadi RANKING-nya
-# nyata. TAPI perhatikan: bahkan Score paling rendah (-3) rata-rata return-nya masih
-# POSITIF (+0.52%) - karena universe saham secara umum cenderung naik dalam jendela
-# 10 hari manapun (drift pasar), BUKAN karena skor ini memprediksi harga akan JATUH.
-# Makanya label "SELL"/"STRONG SELL" di bawah HARUS dibaca sebagai "relatif lebih
-# lemah dibanding skor lain", BUKAN "harga diprediksi turun secara mutlak".
-_ML_SIGNAL_BACKTEST_STATS = {
-    -3: {"win_rate": 42.8, "avg_return_10d": 0.52}, -2: {"win_rate": 42.5, "avg_return_10d": 0.49},
-    -1: {"win_rate": 40.9, "avg_return_10d": 0.82}, 0: {"win_rate": 33.7, "avg_return_10d": 0.32},
-    1: {"win_rate": 39.6, "avg_return_10d": 0.63}, 2: {"win_rate": 40.5, "avg_return_10d": 1.47},
-    3: {"win_rate": 43.2, "avg_return_10d": 1.76}, 4: {"win_rate": 44.2, "avg_return_10d": 2.00},
-    5: {"win_rate": 44.3, "avg_return_10d": 1.67}, 6: {"win_rate": 47.3, "avg_return_10d": 2.42},
-}
-
-
-def ml_signal_predict(df, lookback=20):
-    if df is None or len(df) < lookback + 10: return None
-    try:
-        close = df['Close']; volume = df['Volume']
-        ma5 = close.rolling(5).mean().iloc[-1]; ma20 = close.rolling(20).mean().iloc[-1]; ma50 = close.rolling(50).mean().iloc[-1] if len(close) >= 50 else ma20
-        trend_score = 0
-        if close.iloc[-1] > ma5: trend_score += 1
-        if ma5 > ma20: trend_score += 1
-        if ma20 > ma50: trend_score += 1
-        high_20 = df['High'].tail(20).max(); low_20 = df['Low'].tail(20).min(); range_20 = high_20 - low_20
-        momentum = (close.iloc[-1] - low_20) / range_20 if range_20 > 0 else 0.5
-        momentum_score = 1 if momentum > 0.6 else (0 if momentum > 0.4 else -1)
-        vol_avg = volume.tail(20).mean(); vol_today = volume.iloc[-1]
-        vol_score = 1 if vol_today > vol_avg * 1.2 else (0 if vol_today > vol_avg * 0.8 else -1)
-        atr = calculate_atr(df, 14); atr_pct = (atr / close.iloc[-1]) * 100 if close.iloc[-1] > 0 else 0
-        vol_regime_score = 1 if atr_pct < 2.5 else (0 if atr_pct < 4 else -1)
-        total_score = trend_score + momentum_score + vol_score + vol_regime_score
-        if total_score >= 3: signal = "🟢 KUAT (relatif)"; signal_color = "#065f46"
-        elif total_score >= 1: signal = "🟡 CUKUP KUAT (relatif)"; signal_color = "#16a34a"
-        elif total_score <= -3: signal = "🔴 SANGAT LEMAH (relatif)"; signal_color = "#7f1d1d"
-        elif total_score <= -1: signal = "🟠 LEMAH (relatif)"; signal_color = "#dc2626"
-        else: signal = "⚪ NETRAL"; signal_color = "#6b7280"
-        # confidence = win rate HISTORIS empiris dari backtest di atas (bukan lagi
-        # rumus agreement*25 yang tidak divalidasi) - clamp ke rentang skor yang teruji.
-        score_clamped = max(-3, min(6, total_score))
-        stats = _ML_SIGNAL_BACKTEST_STATS[score_clamped]
-        confidence = round(stats["win_rate"])
-        return {"signal": signal, "confidence": confidence, "score": total_score,
-                "hist_win_rate": stats["win_rate"], "hist_avg_return_10d": stats["avg_return_10d"],
-                "features": {"Trend": trend_score, "Momentum": momentum_score, "Volume": vol_score, "Volatility": vol_regime_score},
-                "signal_color": signal_color}
-    except: return None
-
 def check_alert_conditions(ihsg_gann_data, current_price, prev_price=None):
     alerts = []
     if ihsg_gann_data is None: return alerts
@@ -953,9 +901,9 @@ with exp_col2:
 # placeholder palsu spt BrokerAPI - beda kasus) siapa tahu berguna lagi nanti; data yang
 # SUDAH terlanjur tersimpan di Google Sheets TIDAK dihapus (bukan kewenangan/akses sesi
 # ini - hapus manual sendiri di sheet-nya kalau mau).
-t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_tutorial = st.tabs([
+t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_tutorial = st.tabs([
     "🏆 Kandidat", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
-    "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "🤖 ML Signal", "📚 Tutorial"
+    "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "📚 Tutorial"
 ])
 # Tab "Open=Low" & "Gap Up/Down" SETARA dgn "Kandidat" (bukan sub-menu tersembunyi di
 # dalam tab "Semua") - keduanya TETAP eksploratif/belum dibacktest, cuma diberi status
@@ -3658,74 +3606,6 @@ with t_sentiment:
         st.markdown(f"""<div style="background:#1e293b;border-radius:8px;padding:10px;margin-bottom:6px;border-left:3px solid {color};"><div style="font-size:12px;color:#e2e8f0;">{icon} {headline_html}</div><div style="font-size:10px;color:#94a3b8;margin-top:4px;">{item['source']} · {item['time']}</div></div>""", unsafe_allow_html=True)
     st.divider()
     st.caption("💡 **Tips:** Sentimen negatif yang berlebihan bisa jadi sinyal contrarian (beli saat panic). Sentimen positif ekstrem bisa jadi sinyal distribusi (jual saat euphoria).")
-
-# ============================================================================
-# TAB 16: ML SIGNAL (Dari app_premium_complete.py)
-# ============================================================================
-with t_ml:
-    st.markdown("## 🤖 ML Signal — Ensemble Technical (bukan Machine Learning sungguhan)")
-    st.caption("Model ensemble sederhana rule-based: Trend (MA) + Momentum + Volume + Volatility - BUKAN model "
-               "machine learning yang di-training. Win Rate & Return di bawah adalah hasil BACKTEST WALK-FORWARD "
-               "nyata (615 saham x 5 tahun, forward 10 hari, tanpa lookahead), bukan angka karangan.")
-    st.warning("⚠️ Skor ini mengukur **kekuatan RELATIF** dibanding rata-rata pasar, bukan prediksi arah mutlak. "
-               "Bahkan skor paling rendah secara historis rata-rata return-nya masih POSITIF (+0.52%/10 hari) - "
-               "karena universe saham cenderung naik di jendela manapun. Fokus ke PERBEDAAN Win Rate/Return "
-               "antar skor, jangan baca skor rendah sebagai \"harga akan jatuh\".")
-    st.markdown("### 📊 IHSG Signal")
-    ml_ihsg = ml_signal_predict(ihsg_hist, lookback=20)
-    if ml_ihsg:
-        st.markdown(f"""<div style="background:#1e293b;border-radius:12px;padding:16px;border:1px solid {ml_ihsg['signal_color']};text-align:center;margin-bottom:16px;"><div style="font-size:12px;color:#94a3b8;">IHSG ENSEMBLE SIGNAL</div><div style="font-size:24px;font-weight:700;color:{ml_ihsg['signal_color']};margin:8px 0;">{ml_ihsg['signal']}</div><div style="font-size:14px;color:#38bdf8;">Win Rate Historis (10 hari): {ml_ihsg['hist_win_rate']:.1f}% · Avg Return Historis: {ml_ihsg['hist_avg_return_10d']:+.2f}%</div><div style="background:#0f172a;border-radius:6px;height:10px;margin-top:10px;overflow:hidden;"><div style="background:{ml_ihsg['signal_color']};width:{ml_ihsg['confidence']}%;height:100%;"></div></div></div>""", unsafe_allow_html=True)
-        feat = ml_ihsg['features']
-        fcol1, fcol2, fcol3, fcol4 = st.columns(4)
-        features_display = [("Trend (MA)", feat['Trend'], {1: "🟢 UP", 0: "⚪ FLAT", -1: "🔴 DOWN"}), ("Momentum", feat['Momentum'], {1: "🟢 STRONG", 0: "⚪ MID", -1: "🔴 WEAK"}), ("Volume", feat['Volume'], {1: "🟢 HIGH", 0: "⚪ NORMAL", -1: "🔴 LOW"}), ("Volatility", feat['Volatility'], {1: "🟢 LOW", 0: "⚪ NORMAL", -1: "🔴 HIGH"})]
-        for col, (name, val, mapping) in zip([fcol1, fcol2, fcol3, fcol4], features_display):
-            with col: st.markdown(f"""<div style="background:#0f172a;border-radius:8px;padding:10px;text-align:center;border:1px solid #334155;"><div style="font-size:10px;color:#94a3b8;">{name}</div><div style="font-size:14px;font-weight:600;color:#e2e8f0;margin-top:4px;">{mapping.get(val, '⚪')}</div></div>""", unsafe_allow_html=True)
-    else: st.info("Data IHSG tidak cukup untuk ML signal.")
-    st.divider()
-    st.markdown("### 🎯 ML Signal per Saham (Top 20)")
-    st.caption(f"Di-scan dari SEMUA {len(table)} saham yang sedang di-load (sesuai slider \"Jumlah saham "
-               "dipindai\" di sidebar) - bukan cuma 50 saham pertama dari daftar seperti sebelumnya (itu bug: "
-               "tidak terkait sama sekali dengan saham yang lolos screening di tab lain). Diurutkan dari Score "
-               "paling tinggi. Kolom **Kandidat Utama** menandai kalau saham itu JUGA lolos Signal STRONG "
-               "BUY/BUY di screener utama - kalau kedua sistem independen ini setuju, itu sinyal konfirmasi "
-               "yang lebih kuat daripada cuma satu sumber.")
-    kandidat_utama_set = set(table.loc[table["Signal"].isin(["STRONG BUY", "BUY"]), "Kode"])
-    ml_candidates = []
-    for kode in table["Kode"]:
-        df = price_data.get(kode)
-        ml = ml_signal_predict(df, lookback=20)
-        if ml:
-            row = table[table["Kode"] == kode]
-            if not row.empty:
-                ml_candidates.append({"Kode": kode, "Nama": row["Nama"].values[0] if "Nama" in row.columns else kode,
-                                       "Signal": ml['signal'], "Win Rate Historis": ml['hist_win_rate'],
-                                       "Avg Return Historis": ml['hist_avg_return_10d'], "Score": ml['score'],
-                                       "Harga": row["Harga"].values[0] if "Harga" in row.columns else 0,
-                                       "Kandidat Utama": "✅" if kode in kandidat_utama_set else ""})
-    if ml_candidates:
-        ml_df = pd.DataFrame(ml_candidates).sort_values("Score", ascending=False).head(20)
-        def color_ml_signal(val):
-            if "SANGAT LEMAH" in val: return "background-color:#7f1d1d;color:#fca5a5;font-weight:bold;"
-            if "LEMAH" in val: return "background-color:#dc2626;color:white;"
-            if "CUKUP KUAT" in val: return "background-color:#16a34a;color:white;"
-            if "KUAT" in val: return "background-color:#065f46;color:white;font-weight:bold;"
-            return "background-color:#0f172a;color:#94a3b8;"
-        display_ml = ml_df.copy()
-        display_ml["Harga"] = display_ml["Harga"].map(lambda x: f"Rp{x:,.0f}")
-        display_ml["Win Rate Historis"] = display_ml["Win Rate Historis"].map(lambda x: f"{x:.1f}%")
-        display_ml["Avg Return Historis"] = display_ml["Avg Return Historis"].map(lambda x: f"{x:+.2f}%")
-        styler_ml = display_ml[["Kode", "Nama", "Signal", "Win Rate Historis", "Avg Return Historis", "Score", "Kandidat Utama", "Harga"]].style
-        styler_ml = styler_ml.map(color_ml_signal, subset=["Signal"])
-        st.dataframe(styler_ml, use_container_width=True, hide_index=True, height=400)
-        n_agree = int((ml_df["Kandidat Utama"] == "✅").sum())
-        st.caption(f"🤝 {n_agree}/{len(ml_df)} saham di Top 20 ML Signal ini JUGA masuk Kandidat Utama (kedua sistem sepakat).")
-        st.caption("💡 **Cara pakai:** Bandingkan Win Rate/Return ANTAR saham (relatif), jangan anggap satu skor "
-                   "\"pasti untung\" - semua kategori historisnya rata-rata masih positif karena tren pasar umum. "
-                   "Skor \"KUAT\" secara historis Win Rate & Return-nya lebih tinggi dibanding \"LEMAH\", itu saja "
-                   "yang terbukti - bukan prediksi arah harga mutlak.")
-    else: st.info("Tidak ada data cukup untuk menghitung ML Signal. Coba refresh data.")
-    st.divider()
-    st.caption("🤖 **Disclaimer:** ML Signal menggunakan ensemble teknikal sederhana. Bukan deep learning atau AI canggih. Selalu konfirmasi dengan analisis fundamental dan manajemen risiko.")
 
 # ============================================================================
 # AUTO-REFRESH SCHEDULER & FOOTER
