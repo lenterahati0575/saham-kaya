@@ -4091,10 +4091,21 @@ Tab "🔬 Screener Sederhana" (Breakout + posisi 52-minggu + volume rendah, SL d
 
 **Yang dihapus:** tab dan kontrol sidebar-nya (likuiditas, batas Volume Ratio, batas SL), `build_simple_candidates()` di `screener.py` beserta kelas tesnya, `simple_journal.py` beserta tesnya,
 langkah "Auto-BUY/Auto-SELL Screener Sederhana" di `auto_run.py` (workflow `auto_backtest.yml` tetap jalan untuk Kandidat), dan baris "Screener Sederhana" di Papan Skor tab Performance.
-**Yang tetap:** tab Kandidat dan tab lain, sistem VCP (`build_vcp_candidates`), serta seluruh logika Kandidat.
+**Yang tetap:** tab Kandidat dan tab lain, serta seluruh logika Kandidat.
 **Data:** worksheet `POSISI_SEDERHANA` di Google Sheet TIDAK dihapus. Posisi berstatus OPEN di sana tidak lagi ditutup otomatis (hapus atau abaikan manual). Bagian README di atas yang membahas uji Screener Sederhana dibiarkan sebagai catatan sejarah penelitian.
 **Memulihkan:** kode lengkap ada di riwayat git, commit `dcb057e` (versi terakhir di `main` sebelum penghapusan), mis. `git checkout dcb057e -- simple_journal.py tests/test_simple_journal.py`; fungsi `build_simple_candidates` dan blok tab di `app.py`/`auto_run.py` perlu diambil dari commit yang sama.
 Tes: seluruh suite 306 lolos.
+## Sistem VCP dan tab Options DIHAPUS (2026-12-08)
+
+Atas permintaan user pada 8 Des 2026.
+
+**VCP dihapus:** `build_vcp_candidates()` dan `_compute_vcp_kuat_series()` di `screener.py` (daftar entri VCP terpisah; sudah tidak tampil di aplikasi), perhitungan "VCP Kuat" dan "VCP Rasio Kontraksi" di `compute_metrics()`, kolom "VCP Kuat" di tabel Kandidat,
+dan kunci urutan ketiga "VCP Kuat" di `build_trade_candidates()` (urutan sekarang RR, lalu Momentum 5 Hari, lalu Score). Tes VCP ikut dihapus. Dampak ke Kandidat diukur pada data hidup 8 Des 2026 (kode lama vs baru): daftar dan urutan Kandidat **identik** (2 saham). Karena kunci ketiga
+hanya menentukan urutan antar saham ber-RR dan Momentum 5 Hari sama, dampaknya pada hari lain kecil tetapi bisa ada.
+**Options dihapus:** tab "📉 Options" (analisis opsi teoritis Black-Scholes) beserta fungsinya (`black_scholes`, `calculate_iv_rank`, `expected_move`, `generate_option_chain`) dan tesnya. Impor `scipy.stats` yang tidak lagi dipakai ikut dibuang.
+**Yang tetap:** tab Kandidat dan semua tab lain; komentar sejarah yang menyebut VCP di `app.py`; bagian README lama yang membahas uji VCP (catatan riset).
+**Memulihkan:** kode lengkap ada di riwayat git, commit `0a9ac8b` (versi terakhir sebelum penghapusan ini; branch `fitur/hapus-screener-sederhana`) atau, bila sudah digabung, di `main` sebelum commit penghapusan ini.
+Tes: seluruh suite 289 lolos.
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash

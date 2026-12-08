@@ -703,32 +703,13 @@ def compute_metrics(df: pd.DataFrame, params: dict) -> dict | None:
             pct_above_low52w = (close - low52w) / low52w * 100
             pct_below_high52w = (high52w - close) / high52w * 100
             minervini_position_ok = pct_above_low52w >= AMBANG_ABOVE_LOW52W and pct_below_high52w <= AMBANG_BELOW_HIGH52W
-    # 2. Volatility Contraction Pattern (VCP) proxy: rasio range harian 10 hari TERAKHIR vs
-    #    10 hari SEBELUM itu (SEBELUM hari ini, no lookahead) - <0.7 = kontraksi kuat.
-    #    TERBUKTI menaikkan win rate (45,9% vs baseline ~33%) & menurunkan SL rate (46,9% vs
-    #    ~57-60%) - TAPI median return kelompok ini TETAP NEGATIF (-1,98%), rata-rata
-    #    positifnya ditarik oleh sedikit kemenangan BESAR (FORU +60%, FPNI +56%, dst.) -
-    #    pola "sering rugi kecil, sesekali untung besar", BUKAN sinyal "pasti untung stabil".
-    #    Karena karakternya beda (bukan filter aman spt Minervini), dipakai sbg INFO + boost
-    #    RANKING saja (bukan filter keras) - TIDAK diikutkan ke formula Score supaya
-    #    kalibrasi score_buy/score_strong_buy yg sudah divalidasi tidak ikut bergeser.
-    vcp_rasio_kontraksi = None
-    vcp_kuat = False
-    if len(hist_before_today) >= 20:
-        range_pct_hist = (hist_before_today["High"] - hist_before_today["Low"]) / hist_before_today["Close"] * 100
-        recent10 = range_pct_hist.iloc[-10:].mean()
-        prior10 = range_pct_hist.iloc[-20:-10].mean()
-        if prior10 and prior10 > 0:
-            vcp_rasio_kontraksi = float(recent10 / prior10)
-            vcp_kuat = vcp_rasio_kontraksi < 0.7
-
-    # 3. Momentum 5 Hari Beruntun + Volume Naik - pola dari kursus user ("ciri saham yang mau
+    # 2. Momentum 5 Hari Beruntun + Volume Naik - pola dari kursus user ("ciri saham yang mau
     #    naik: Close lebih tinggi dari hari sebelumnya selama minimal 5 hari, dengan volume
     #    meningkat"). DIUJI dulu (350 saham/3 tahun, walk-forward): TERVALIDASI KUAT -
     #    Return 1D avg +0,43% (vs baseline +0,10%, 4x lipat), Return 5D avg +1,51% (vs
     #    baseline +0,48%, 3x lipat), win rate 40,6-45,7% (lbh tinggi dari Kandidat biasa
     #    ~30-35%), split-half KONSISTEN POSITIF di kedua paruh (bukan cuma searah, tapi
-    #    dua2nya benar2 untung) - lebih solid dari VCP di atas. "Volume meningkat" diuji 2
+    #    dua2nya benar2 untung). "Volume meningkat" diuji 2
     #    definisi: LONGGAR (rata2 volume 5 hari > rata2 20 hari SEBELUM streak) tervalidasi
     #    baik; KETAT (volume naik SETIAP hari, monoton) GAGAL split-half (N=78 terlalu
     #    kecil, berbalik arah antar paruh) - jadi definisi LONGGAR yang dipakai di sini.
@@ -859,8 +840,6 @@ def compute_metrics(df: pd.DataFrame, params: dict) -> dict | None:
         "Minervini Position OK": minervini_position_ok,
         "Pct Above Low52w": round(pct_above_low52w, 1) if pct_above_low52w is not None else None,
         "Pct Below High52w": round(pct_below_high52w, 1) if pct_below_high52w is not None else None,
-        "VCP Kuat": vcp_kuat,
-        "VCP Rasio Kontraksi": round(vcp_rasio_kontraksi, 2) if vcp_rasio_kontraksi is not None else None,
         "Momentum 5 Hari": momentum_5hari_naik,
         # Tanggal bar TERAKHIR yang tersedia (raw Timestamp, BUKAN string "Tanggal Harga" yg
         # sudah diformat "%d %b" & kehilangan info tahun) - dipakai build_screener_table() utk
@@ -968,7 +947,7 @@ def build_screener_table(price_data: dict[str, pd.DataFrame], names: pd.DataFram
         "Quality", "Quality Score", "Trend", "Smart Money", "Momentum",
         "Open=Low", "Setup A Breakout", "Open=Low Trend Aligned",
         "Gap %", "Gap Type", "Gap Konfirmasi", "Gap Breakout", "Gap Trend Aligned",
-        "Minervini Position OK", "Pct Above Low52w", "Pct Below High52w", "VCP Kuat", "VCP Rasio Kontraksi",
+        "Minervini Position OK", "Pct Above Low52w", "Pct Below High52w",
         "Momentum 5 Hari",
         "Donchian High", "Donchian Low", "Avg Volume 20D", "Volume"
     ]
@@ -1130,19 +1109,10 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
             "Score": int(r["Score"]), "Nilai Transaksi": r["Value Traded (Rp)"],
             "Hari Likuid (20h)": _hitung_hari_likuid(df, DEFAULT_PARAMS["min_value_traded"]),
             "Chart": tradingview_url(kode),
-            # VCP Kuat (kontraksi volatilitas sebelum breakout, referensi Minervini/VCP) -
-            # TERBUKTI menaikkan win rate (45,9% vs baseline ~33%) & menurunkan SL rate (46,9%
-            # vs ~57-60%), TAPI median return kelompoknya TETAP NEGATIF (-1,98%) - rata2
-            # positifnya ditarik sedikit kemenangan besar, bukan "pasti untung stabil". Karena
-            # karakternya beda dari filter aman Minervini di atas, TIDAK dijadikan filter
-            # keras - cuma boost RANKING (diprioritaskan di antara kandidat RR yang sama) &
-            # info kolom, TIDAK diikutkan ke Score (jaga kalibrasi score_buy/score_strong_buy
-            # yang sudah divalidasi terpisah).
-            "VCP Kuat": bool(r.get("VCP Kuat", False)),
             # Momentum 5 Hari Beruntun + Volume Naik (pola dari kursus user) - TERVALIDASI
-            # LEBIH KUAT dari VCP di atas: avg return +0,43%/+1,51% (1D/5D) vs baseline
+            # KUAT: avg return +0,43%/+1,51% (1D/5D) vs baseline
             # +0,10%/+0,48%, split-half KONSISTEN POSITIF di kedua paruh (bukan cuma searah).
-            # Diprioritaskan LEBIH TINGGI dari VCP Kuat di sort ranking (README > "Referensi
+            # Dipakai di sort ranking setelah RR (README > "Referensi
             # Screener Profesional").
             "Momentum 5 Hari": bool(r.get("Momentum 5 Hari", False)),
         }
@@ -1160,12 +1130,11 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
     out = pd.DataFrame(rows)
     if out.empty:
         return out
-    # Urutan sort: RR (utama) -> Momentum 5 Hari (boost KEDUA, bukti lebih kuat & konsisten
-    # dari VCP - lihat komentar "Momentum 5 Hari" di atas) -> VCP Kuat (boost KETIGA) -> Score.
-    # Kandidat dgn RR sama diprioritaskan yg lolos boost2 ini, TANPA mengubah RR/Score itu
-    # sendiri (keduanya cuma boost ranking, bukan filter keras - lihat komentar masing2).
-    return out.sort_values(["RR", "Momentum 5 Hari", "VCP Kuat", "Score"],
-                            ascending=[False, False, False, False]).head(top_n).reset_index(drop=True)
+    # Urutan sort: RR (utama) -> Momentum 5 Hari (boost KEDUA) -> Score.
+    # Kandidat dgn RR sama diprioritaskan yg lolos boost ini, TANPA mengubah RR/Score itu
+    # sendiri (cuma boost ranking, bukan filter keras - lihat komentar "Momentum 5 Hari" di atas).
+    return out.sort_values(["RR", "Momentum 5 Hari", "Score"],
+                            ascending=[False, False, False]).head(top_n).reset_index(drop=True)
 
 
 def compute_zigzag_pivots(close: pd.Series, threshold_pct: float = 10.0) -> list[tuple[int, float, str]]:
@@ -1223,118 +1192,6 @@ def compute_zigzag_pivots(close: pd.Series, threshold_pct: float = 10.0) -> list
                 extreme_price = price
                 extreme_idx = i
     return pivots
-
-
-def _compute_vcp_kuat_series(df: pd.DataFrame) -> pd.Series:
-    """VCP kuat per hari (walk-forward, no lookahead) - PERSIS definisi yang sudah ada di
-    `compute_metrics()` (rasio rentang harian High-Low/Close 10 hari TERAKHIR vs 10 hari
-    SEBELUM itu, <0.7 = kontraksi >=30%, tanda konsolidasi kuat)."""
-    high, low, close = df["High"], df["Low"], df["Close"]
-    range_pct = (high - low) / close * 100
-    range_pct_hist = range_pct.shift(1)
-    recent10 = range_pct_hist.rolling(10).mean()
-    prior10 = range_pct_hist.shift(10).rolling(10).mean()
-    vcp_rasio = recent10 / prior10
-    return ((vcp_rasio < 0.7) & (prior10 > 0)).fillna(False)
-
-
-def build_vcp_candidates(table: pd.DataFrame, price_data: dict, lookback: int = 20,
-                          min_rr: float = 1.5, top_n: int = 20,
-                          total_equity: float | None = None, risk_pct: float = 1.0,
-                          sl_cap_pct: float = 0.05, min_value_traded: float = 0.0,
-                          target_proj_mult: float = 0.5, cooldown_days: int = 10) -> pd.DataFrame:
-    """Entry TERPISAH dari `build_simple_candidates()` (Breakout) - VCP (Volatility
-    Contraction Pattern): saham lagi konsolidasi kuat. User cerita kisah sukses "David
-    Noah, beli saham saat masih konsolidasi" (2026-09-06) - konsep ini TERNYATA sudah
-    dipakai sbg info+ranking boost di `compute_metrics()` sejak lama ("VCP Kuat"), TAPI
-    belum pernah dijadikan entry trigger sendiri.
-
-    DIUJI (336 saham/3 tahun, walk-forward, +Minervini+volume rendah+RR>=1,5, SAMA gate
-    dgn Breakout): N=549, avg +1,42%/trade, median +0,77% (POSITIF - beda dari VCP MENTAH
-    tanpa filter yg median NEGATIF -0,69%, pola "sering rugi kecil kadang untung besar"
-    spt cerita David Noah, TAPI dgn filter jadi konsisten positif), win rate 54,6%,
-    Profit Factor 1,89, split-half STABIL & MEMBAIK (+0,93%/+1,91%) - N besar (549),
-    BUKAN kebetulan sampel kecil spt ZigZag/CHoCH yg SUDAH ditolak sebelumnya (README >
-    "3 Ide Entry Alternatif Diuji, Tidak Ada yang Lolos").
-
-    DIUJI GABUNGAN dgn Breakout juga (slot cap 5/hari, prioritas RR) - hasilnya
-    MENGENCERKAN Breakout (PF 12,49 -> 4,50, 18 dari 204 sinyal Breakout kalah slot lawan
-    VCP). User: "opsi 3" - TETAP TERPISAH (fungsi & tampilan sendiri, TIDAK berbagi slot
-    dgn Breakout) - Breakout tetap 100% murni tanpa terganggu, VCP jadi pilihan TAMBAHAN
-    yang bisa dilihat/dipakai terpisah.
-
-    `cooldown_days` (default 10): jeda minimum sejak hari VCP kuat TERAKHIR - tanpa ini,
-    state VCP-kuat naik-turun berkali2 dlm 1 fase konsolidasi yg sama (window rolling
-    harian berisik), bikin sinyal duplikat/redundan (TERBUKTI saat diuji: 19% hari
-    trigger tanpa cooldown vs 3,4% dgn cooldown 10 hari - jauh lebih masuk akal sbg
-    kejadian diskrit)."""
-    if table.empty:
-        return pd.DataFrame()
-    minervini_ok = table["Minervini Position OK"].fillna(False)
-    volume_rendah = table["Volume Ratio"].fillna(999) <= 1.0
-    if min_value_traded and min_value_traded > 0 and "Value Traded (Rp)" in table.columns:
-        likuiditas_ok = table["Value Traded (Rp)"].fillna(0) >= min_value_traded
-    else:
-        likuiditas_ok = pd.Series(True, index=table.index)
-    eligible = minervini_ok & volume_rendah & likuiditas_ok
-
-    vcp_kode: set[str] = set()
-    if eligible.any():
-        for kode in table.loc[eligible, "Kode"]:
-            df = price_data.get(kode)
-            if df is None or len(df) < 25:
-                continue
-            vcp_series = _compute_vcp_kuat_series(df)
-            if not bool(vcp_series.iloc[-1]):
-                continue
-            recent_window = vcp_series.iloc[-(cooldown_days + 1):-1]
-            if recent_window.any():
-                continue
-            vcp_kode.add(kode)
-
-    picks = table[table["Kode"].isin(vcp_kode)]
-    rows = []
-    for _, r in picks.iterrows():
-        kode = r["Kode"]
-        df = price_data.get(kode)
-        dh, dl = _donchian_levels(df, lookback)
-        if dh is None or dl is None or dl <= 0:
-            continue
-        entry = float(r["Harga"])
-        ma20 = float(df["Close"].rolling(20).mean().iloc[-1]) if df is not None and len(df) >= 20 else dl
-        sl_cap = entry * (1 - sl_cap_pct)
-        sl_candidates = [x for x in [dl, ma20, sl_cap] if x < entry]
-        sl = max(sl_candidates) if sl_candidates else sl_cap
-        if entry <= sl:
-            continue
-        target = dh + target_proj_mult * (dh - dl)
-        risk = entry - sl
-        reward = target - entry
-        if risk <= 0 or reward <= 0:
-            continue
-        rr = reward / risk
-        if rr < min_rr:
-            continue
-        row_out = {
-            "Saham": kode, "RR": round(rr, 2), "Entry": round(entry, 0),
-            "Target": round(target, 0), "Stop Loss": round(sl, 0),
-            "% SL": round(risk / entry * 100, 2),
-            "Tipe Sinyal": "VCP",
-            "Hari Likuid (20h)": _hitung_hari_likuid(df, DEFAULT_PARAMS["min_value_traded"]),
-            "Chart": tradingview_url(kode),
-        }
-        if total_equity and total_equity > 0:
-            risiko_rp = total_equity * (risk_pct / 100)
-            lembar = risiko_rp / risk
-            lot = int(lembar // 100)
-            if lot < 1:
-                continue
-            row_out["Lot"] = lot
-        rows.append(row_out)
-    out = pd.DataFrame(rows)
-    if out.empty:
-        return out
-    return out.sort_values("RR", ascending=False).head(top_n).reset_index(drop=True)
 
 
 def build_v_shape_candidates(price_data: dict, decline_threshold: float = 30.0,

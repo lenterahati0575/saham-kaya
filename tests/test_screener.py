@@ -12,7 +12,7 @@ import pytest
 from screener import (DEFAULT_PARAMS, compute_metrics, market_regime, build_trade_candidates,
                       ihsg_seasonality, build_screener_table,
                       compute_zigzag_pivots, detect_open_ihsg_gaps, ihsg_gap_fill_stats,
-                      build_vcp_candidates, _compute_vcp_kuat_series, _hitung_hari_likuid,
+                      _hitung_hari_likuid,
                       build_v_shape_candidates, arb_limit_pct, lot_maks_arb, build_rebound_berkualitas, tambah_fundamental_arb,
                       keadaan_ihsg_crash, rencana_crash, build_crash_blue_chips, build_saham_tahan_banting,
                       status_pivot_low, tanggal_siklus)
@@ -448,80 +448,6 @@ class TestBuildTradeCandidates:
         pd_ = self._price_data_close_pos(today_high=950.0, today_low=950.0)  # High==Low
         out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False)
         assert not out.empty
-
-
-class TestBuildVcpCandidates:
-    """VCP (Volatility Contraction Pattern) sbg entry TERPISAH dari Breakout (2026-09-06,
-    user cerita kisah sukses "David Noah, beli saham saat masih konsolidasi"). DIUJI (336
-    saham/3 tahun, walk-forward, +Minervini+volume rendah+RR>=1,5): N=549, avg
-    +1,42%/trade, median +0,77% (POSITIF - beda dari VCP mentah tanpa filter yg median
-    NEGATIF -1,98%/-0,69%), win rate 54,6%, Profit Factor 1,89, stabil membaik di kedua
-    paruh - README > "3 Ide Entry Alternatif Diuji" (VCP satu2nya yang lolos dari 4 ide).
-    Sengaja TERPISAH dari build_simple_candidates() (Breakout) - digabung TERBUKTI
-    mengencerkan Breakout (PF 12,49 -> 4,50), user pilih tetap terpisah ("opsi 3")."""
-
-    def _table_vcp(self, harga=1000.0, minervini_ok=True, volume_ratio=0.8):
-        return pd.DataFrame([{
-            "Kode": "AAA", "Harga": harga,
-            "Minervini Position OK": minervini_ok, "Volume Ratio": volume_ratio,
-        }])
-
-    def _df_first_trigger(self, prior_range_pct=10.0, recent_range_pct=1.0):
-        # _vcp_ohlcv() tetap vcp_kuat BEBERAPA hari berturut2 menjelang baris terakhirnya
-        # (window rolling bikin kondisi menyala sebelum baris "hari ini" tercapai) - utk
-        # uji "trigger BARU" yang bersih (bukan ketabrak cooldown-nya sendiri), potong df
-        # persis di hari PERTAMA vcp_kuat menyala (>=10 hari sebelumnya semua False).
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=prior_range_pct, recent_range_pct=recent_range_pct)
-        vcp = _compute_vcp_kuat_series(df)
-        true_idx = vcp[vcp]
-        if true_idx.empty:
-            return df.iloc[:0]  # tidak pernah vcp_kuat sama sekali (dipakai test negatif)
-        first_true_pos = vcp.index.get_loc(true_idx.index[0])
-        return df.iloc[:first_true_pos + 1]
-
-    def test_vcp_terdeteksi_lolos_semua_kriteria(self):
-        df = self._df_first_trigger()
-        out = build_vcp_candidates(self._table_vcp(), {"AAA": df}, lookback=20, min_rr=0.1)
-        assert list(out["Saham"]) == ["AAA"]
-        assert out.iloc[0]["Tipe Sinyal"] == "VCP"
-
-    def test_tanpa_kontraksi_tidak_lolos(self):
-        # Rentang recent MELEBAR (bukan menyempit) dibanding prior - bukan VCP sama sekali.
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=1.0, recent_range_pct=10.0)
-        out = build_vcp_candidates(self._table_vcp(), {"AAA": df}, lookback=20, min_rr=0.1)
-        assert out.empty
-
-    def test_kontraksi_tidak_cukup_kuat_tidak_lolos(self):
-        # Rasio 0.9 (recent/prior) - menyempit TAPI tidak sampai ambang <0.7.
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=5.0, recent_range_pct=4.5)
-        out = build_vcp_candidates(self._table_vcp(), {"AAA": df}, lookback=20, min_rr=0.1)
-        assert out.empty
-
-    def test_minervini_gagal_dikeluarkan(self):
-        df = self._df_first_trigger()
-        out = build_vcp_candidates(self._table_vcp(minervini_ok=False), {"AAA": df},
-                                    lookback=20, min_rr=0.1)
-        assert out.empty
-
-    def test_volume_tinggi_dikeluarkan(self):
-        df = self._df_first_trigger()
-        out = build_vcp_candidates(self._table_vcp(volume_ratio=1.5), {"AAA": df},
-                                    lookback=20, min_rr=0.1)
-        assert out.empty
-
-    def test_cooldown_mencegah_sinyal_berulang(self):
-        # df UTUH (tidak dipotong di trigger pertama) - baris TERAKHIRNYA vcp_kuat=True,
-        # TAPI beberapa hari sebelumnya JUGA sudah vcp_kuat (dlm window cooldown 10 hari)
-        # - harus dianggap BUKAN trigger baru, dikeluarkan.
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=10.0, recent_range_pct=1.0)
-        out = build_vcp_candidates(self._table_vcp(harga=1020.0), {"AAA": df}, lookback=20,
-                                    min_rr=0.1, cooldown_days=10)
-        assert out.empty
-
-    def test_tipe_sinyal_selalu_vcp(self):
-        df = self._df_first_trigger()
-        out = build_vcp_candidates(self._table_vcp(), {"AAA": df}, lookback=20, min_rr=0.1)
-        assert (out["Tipe Sinyal"] == "VCP").all()
 
 
 class TestComputeZigzagPivots:
@@ -1203,99 +1129,6 @@ class TestMinerviniFilterDiTradeCandidates:
             **{"Low": lambda d: d["Low"].where(d.index != d.index[-2], 900)})}
         out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10)
         assert out.empty
-
-
-def _vcp_ohlcv(n_base: int = 40, prior_range_pct: float = 10.0, recent_range_pct: float = 1.0,
-               price: float = 1000.0) -> pd.DataFrame:
-    """OHLCV dgn range harian TERKENDALI: n_base hari flat (base), lalu 10 hari "prior"
-    dgn range=prior_range_pct, lalu 10 hari "recent" dgn range=recent_range_pct, lalu 1
-    baris terakhir (hari ini) breakout kecil. Dipakai uji Volatility Contraction Pattern."""
-    idx = pd.date_range("2023-01-01", periods=n_base + 21, freq="B")
-    rows = []
-    for _ in range(n_base):
-        rows.append({"Open": price, "High": price, "Low": price, "Close": price, "Volume": 10_000_000.0})
-    for _ in range(10):  # prior 10 hari (SEBELUM recent)
-        half = price * prior_range_pct / 100 / 2
-        rows.append({"Open": price, "High": price + half, "Low": price - half, "Close": price, "Volume": 10_000_000.0})
-    for _ in range(10):  # recent 10 hari (tepat SEBELUM hari ini)
-        half = price * recent_range_pct / 100 / 2
-        rows.append({"Open": price, "High": price + half, "Low": price - half, "Close": price, "Volume": 10_000_000.0})
-    rows.append({"Open": price, "High": price * 1.03, "Low": price, "Close": price * 1.02, "Volume": 15_000_000.0})  # hari ini
-    return pd.DataFrame(rows, index=idx)
-
-
-class TestVCPKontraksi:
-    """VCP (Volatility Contraction Pattern) proxy: rasio range 10 hari terakhir vs 10 hari
-    sebelum itu (SEBELUM hari ini, no lookahead). Dibacktest: <0.7 (kontraksi kuat) menaikkan
-    win rate (45,9% vs baseline ~33%) & menurunkan SL rate (46,9% vs ~57-60%) - TAPI median
-    return kelompoknya TETAP NEGATIF (-1,98%), jadi dipakai sbg INFO + boost ranking, BUKAN
-    filter keras (README > "Referensi Screener Profesional")."""
-
-    def test_kuat_true_saat_range_menyempit_jauh(self):
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=10.0, recent_range_pct=1.0)
-        m = compute_metrics(df, _params())
-        assert m["VCP Kuat"] is True
-        assert m["VCP Rasio Kontraksi"] < 0.7
-
-    def test_kuat_false_saat_range_melebar(self):
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=1.0, recent_range_pct=10.0)
-        m = compute_metrics(df, _params())
-        assert m["VCP Kuat"] is False
-        assert m["VCP Rasio Kontraksi"] > 1.0
-
-    def test_kuat_false_saat_range_mirip_tidak_kontraksi(self):
-        df = _vcp_ohlcv(n_base=40, prior_range_pct=5.0, recent_range_pct=4.5)
-        m = compute_metrics(df, _params())
-        assert m["VCP Kuat"] is False  # rasio 0.9 - bukan kontraksi KUAT (<0.7)
-
-    def test_none_kalau_histori_kurang_dari_20_hari(self):
-        # donchian_lookback dikecilkan (5) supaya compute_metrics() sendiri tidak butuh
-        # >=22 baris (spt default) - fokus murni ke syarat VCP (>=20 hari histori SEBELUM
-        # hari ini), bukan ketabrak syarat minimum compute_metrics() yg lain.
-        df = _uptrend_ohlcv(10, start_price=1000.0, step=3.0)
-        m = compute_metrics(df, _params(donchian_lookback=5))
-        assert m["VCP Rasio Kontraksi"] is None
-        assert m["VCP Kuat"] is False
-
-
-class TestVCPBoostRankingDiTradeCandidates:
-    """VCP Kuat = boost RANKING (bukan filter) - dipakai sbg kunci sort KEDUA (setelah RR,
-    sebelum Score) supaya kandidat dgn kontraksi kuat diprioritaskan di antara RR yang sama,
-    TANPA membuang kandidat yang tidak VCP."""
-
-    def test_vcp_kuat_diprioritaskan_di_atas_rr_yang_sama(self):
-        # Dua saham dgn RR yang PERSIS SAMA (Donchian High/Low identik) - AAA kontraksi kuat
-        # (VCP), BBB tidak. Keduanya harus tetap lolos (VCP bukan filter), tapi AAA harus
-        # muncul LEBIH DULU di hasil akhir.
-        df_vcp = _vcp_ohlcv(n_base=250, prior_range_pct=10.0, recent_range_pct=1.0)  # 250+21 hari, lolos Minervini jg
-        df_vcp.iloc[-2, df_vcp.columns.get_loc("Low")] = df_vcp["Close"].iloc[0] * 0.9  # Donchian Low seragam
-        df_non_vcp = _vcp_ohlcv(n_base=250, prior_range_pct=1.0, recent_range_pct=10.0)
-        df_non_vcp.iloc[-2, df_non_vcp.columns.get_loc("Low")] = df_non_vcp["Close"].iloc[0] * 0.9
-        # Close hari ini (baris terakhir) DINAIKKAN ke High-nya sendiri (2026-09-12,
-        # setelah syarat "Close solid" ditambahkan ke build_trade_candidates() - Close
-        # bawaan _vcp_ohlcv cuma di 67% rentang, di bawah ambang 70%, TIDAK relevan dgn
-        # yang diuji test ini (soal urutan VCP, bukan soal close_pos) - baris SEBELUM
-        # terakhir yg dipakai hist_before_today/dh/dl TIDAK tersentuh, jadi VCP Kuat & RR
-        # tetap identik seperti semula.
-        df_vcp.iloc[-1, df_vcp.columns.get_loc("Close")] = df_vcp["High"].iloc[-1]
-        df_non_vcp.iloc[-1, df_non_vcp.columns.get_loc("Close")] = df_non_vcp["High"].iloc[-1]
-
-        m_vcp = compute_metrics(df_vcp, _params())
-        m_non_vcp = compute_metrics(df_non_vcp, _params())
-        assert m_vcp["VCP Kuat"] is True
-        assert m_non_vcp["VCP Kuat"] is False
-
-        table = pd.DataFrame([
-            {"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": m_vcp["Harga"],
-             "Value Traded (Rp)": 5e9, "VCP Kuat": m_vcp["VCP Kuat"]},
-            {"Kode": "BBB", "Signal": "BUY", "Score": 5, "Harga": m_non_vcp["Harga"],
-             "Value Traded (Rp)": 5e9, "VCP Kuat": m_non_vcp["VCP Kuat"]},
-        ])
-        price_data = {"AAA": df_vcp, "BBB": df_non_vcp}
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=0.1, top_n=10,
-                                      require_minervini_position=False)
-        assert len(out) == 2  # KEDUANYA tetap lolos - VCP bukan filter
-        assert out.iloc[0]["Saham"] == "AAA"  # tapi AAA (VCP kuat) diprioritaskan di urutan pertama
 
 
 class TestFilterSahamTidakAktifSuspen:

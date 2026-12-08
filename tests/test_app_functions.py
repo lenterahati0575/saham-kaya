@@ -16,13 +16,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import norm  # dibutuhkan black_scholes() - tidak ikut ter-extract otomatis
 
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 
 _NEEDED_FUNCS = {
-    "calculate_atr", "ml_signal_predict", "black_scholes", "validate_order",
-    "format_countdown", "moon_phase", "fibonacci_retracement", "expected_move",
+    "calculate_atr", "ml_signal_predict", "validate_order",
+    "format_countdown", "moon_phase", "fibonacci_retracement",
     "to_csv_excel_id",
 }
 # Konstanta level-modul yang dipakai fungsi di atas (mis. ml_signal_predict butuh
@@ -34,7 +33,7 @@ _NEEDED_CONSTANTS = {"_ML_SIGNAL_BACKTEST_STATS"}
 def _extract_functions():
     with open(APP_PATH, encoding="utf-8") as f:
         tree = ast.parse(f.read())
-    ns = {"np": np, "pd": pd, "math": math, "datetime": datetime, "timedelta": timedelta, "norm": norm}
+    ns = {"np": np, "pd": pd, "math": math, "datetime": datetime, "timedelta": timedelta}
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in _NEEDED_FUNCS:
             mod = ast.Module(body=[node], type_ignores=[])
@@ -53,12 +52,10 @@ def _extract_functions():
 _FN = _extract_functions()
 calculate_atr = _FN["calculate_atr"]
 ml_signal_predict = _FN["ml_signal_predict"]
-black_scholes = _FN["black_scholes"]
 validate_order = _FN["validate_order"]
 format_countdown = _FN["format_countdown"]
 moon_phase = _FN["moon_phase"]
 fibonacci_retracement = _FN["fibonacci_retracement"]
-expected_move = _FN["expected_move"]
 to_csv_excel_id = _FN["to_csv_excel_id"]
 
 
@@ -128,28 +125,6 @@ class TestMLSignalPredict:
                 assert 0.30 <= sig["hist_avg_return_10d"] <= 2.45
 
 
-class TestBlackScholes:
-    def test_put_call_parity(self):
-        """Invarian matematis Black-Scholes: C - P = S - K*exp(-r*T). Cara verifikasi
-        korektnes tanpa perlu angka referensi eksternal - kalau parity ini tidak
-        terpenuhi, ada bug di formula."""
-        S, K, T, r, sigma = 1000.0, 950.0, 0.25, 0.06, 0.30
-        call = black_scholes(S, K, T, r, sigma, option_type="call")
-        put = black_scholes(S, K, T, r, sigma, option_type="put")
-        rhs = S - K * math.exp(-r * T)
-        assert (call["price"] - put["price"]) == pytest.approx(rhs, abs=0.5)
-
-    def test_call_price_naik_kalau_saham_naik(self):
-        base = black_scholes(1000.0, 1000.0, 0.25, 0.06, 0.30, option_type="call")
-        higher = black_scholes(1100.0, 1000.0, 0.25, 0.06, 0.30, option_type="call")
-        assert higher["price"] > base["price"]
-
-    def test_invalid_input_return_none(self):
-        assert black_scholes(0, 1000, 0.25, 0.06, 0.30) is None
-        assert black_scholes(1000, 1000, 0, 0.06, 0.30) is None
-        assert black_scholes(1000, 1000, 0.25, 0.06, 0) is None
-
-
 class TestValidateOrder:
     def test_dana_cukup_valid(self):
         ok, msg, total = validate_order("BBCA", "BUY", qty=10, price=1000, cash_available=2_000_000)
@@ -204,19 +179,6 @@ class TestFibonacciRetracement:
         _, pos_at_high, _ = fibonacci_retracement(high=1000.0, low=800.0, current=1000.0)
         assert pos_at_low == pytest.approx(0.0, abs=0.01)
         assert pos_at_high == pytest.approx(1.0, abs=0.01)
-
-
-class TestExpectedMove:
-    def test_expected_move_lebih_besar_jika_volatilitas_lebih_tinggi(self):
-        # sigma di sini dalam PERSEN literal (mis. 20 = 20%), sesuai konvensi pemanggilan
-        # expected_move() di app.py - bukan desimal (beda dgn black_scholes yang desimal).
-        low_vol = expected_move(S=1000.0, sigma=20, days=30)
-        high_vol = expected_move(S=1000.0, sigma=60, days=30)
-        assert high_vol["move_pct"] > low_vol["move_pct"]
-
-    def test_invalid_input_return_none(self):
-        assert expected_move(S=0, sigma=20, days=30) is None
-        assert expected_move(S=1000.0, sigma=0, days=30) is None
 
 
 class TestToCsvExcelId:

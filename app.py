@@ -9,10 +9,8 @@ from zoneinfo import ZoneInfo
 WIB = ZoneInfo("Asia/Jakarta")
 import math
 import numpy as np
-from scipy import stats
-from scipy.stats import norm
 from screener import (DEFAULT_PARAMS, load_ticker_universe, get_price_history_with_report, build_screener_table,
-                      build_trade_candidates, build_vcp_candidates, build_v_shape_candidates,
+                      build_trade_candidates, build_v_shape_candidates,
                       fetch_ihsg_history, market_regime, _donchian_levels, fetch_index_snapshot, ihsg_seasonality,
                       detect_open_ihsg_gaps, ihsg_gap_fill_stats, fetch_fundamental_snapshot,
                       build_rebound_berkualitas, arb_limit_pct, tambah_fundamental_arb,
@@ -207,46 +205,6 @@ def validate_order(kode, side, qty, price, cash_available, broker_fee_pct=0.0015
     if side.upper() == "BUY" and total_cost > cash_available: errors.append(f"Dana tidak cukup. Butuh: Rp{total_cost:,.0f}, Tersedia: Rp{cash_available:,.0f}")
     if errors: return False, " | ".join(errors), total_cost
     return True, f"Order valid. Total: Rp{total_cost:,.0f} (incl. fee Rp{fee:,.0f})", total_cost
-
-def black_scholes(S, K, T, r, sigma, option_type='call'):
-    if T <= 0 or sigma <= 0 or S <= 0 or K <= 0: return None
-    d1 = (np.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * np.sqrt(T))
-    d2 = d1 - sigma * np.sqrt(T)
-    if option_type == 'call': price = S * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
-    else: price = K * np.exp(-r * T) * norm.cdf(-d2) - S * norm.cdf(-d1)
-    delta = norm.cdf(d1) if option_type == 'call' else norm.cdf(d1) - 1
-    gamma = norm.pdf(d1) / (S * sigma * np.sqrt(T))
-    theta = -(S * norm.pdf(d1) * sigma) / (2 * np.sqrt(T))
-    if option_type == 'put': theta = theta - r * K * np.exp(-r * T) * norm.cdf(-d2)
-    else: theta = theta + r * K * np.exp(-r * T) * norm.cdf(d2)
-    vega = S * norm.pdf(d1) * np.sqrt(T)
-    return {"price": round(price, 2), "delta": round(delta, 4), "gamma": round(gamma, 6), "theta": round(theta, 4), "vega": round(vega, 4)}
-
-def calculate_iv_rank(df, window=252):
-    if df is None or len(df) < window: return None
-    returns = df['Close'].pct_change().dropna()
-    if len(returns) < window: return None
-    rolling_vol = returns.rolling(20).std() * np.sqrt(252) * 100
-    current_vol = rolling_vol.iloc[-1]; vol_high = rolling_vol.tail(window).max(); vol_low = rolling_vol.tail(window).min()
-    iv_rank = ((current_vol - vol_low) / (vol_high - vol_low)) * 100 if vol_high != vol_low else 50
-    return {"current_hv": round(current_vol, 2), "52w_high": round(vol_high, 2), "52w_low": round(vol_low, 2), "iv_rank": round(iv_rank, 1), "iv_percentile": round((rolling_vol.tail(window) < current_vol).mean() * 100, 1), "interpretation": "HIGH IV — Sell premium" if iv_rank > 70 else ("LOW IV — Buy premium" if iv_rank < 30 else "NORMAL IV")}
-
-def expected_move(S, sigma, days=30):
-    if S <= 0 or sigma <= 0: return None
-    move = S * (sigma / 100) * np.sqrt(days / 252)
-    return {"up": round(S + move, 2), "down": round(S - move, 2), "move_pct": round((move / S) * 100, 2), "range": f"Rp{S - move:,.0f} - Rp{S + move:,.0f}"}
-
-def generate_option_chain(S, current_price, vol, r=0.065, days_to_expiry=30):
-    T = days_to_expiry / 365
-    step = max(25, round(current_price * 0.02 / 25) * 25)
-    atm = round(current_price / step) * step
-    strikes = [atm + (i - 5) * step for i in range(11)]
-    chain = []
-    for K in strikes:
-        call = black_scholes(S, K, T, r, vol / 100, 'call'); put = black_scholes(S, K, T, r, vol / 100, 'put')
-        moneyness = "ATM" if abs(K - S) < step * 0.5 else ("ITM" if K < S else "OTM")
-        chain.append({"Strike": int(K), "Moneyness": moneyness, "Call Price": f"Rp{call['price']:,.0f}" if call else "-", "Call Delta": call['delta'] if call else "-", "Put Price": f"Rp{put['price']:,.0f}" if put else "-", "Put Delta": put['delta'] if put else "-"})
-    return chain
 
 def get_market_session():
     # WAJIB pakai timezone Asia/Jakarta (WIB) secara eksplisit - server (Streamlit Cloud)
@@ -995,9 +953,9 @@ with exp_col2:
 # placeholder palsu spt BrokerAPI - beda kasus) siapa tahu berguna lagi nanti; data yang
 # SUDAH terlanjur tersimpan di Google Sheets TIDAK dihapus (bukan kewenangan/akses sesi
 # ini - hapus manual sendiri di sheet-nya kalau mau).
-t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_options, t_tutorial = st.tabs([
+t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_tutorial = st.tabs([
     "🏆 Kandidat", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
-    "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "🤖 ML Signal", "📉 Options", "📚 Tutorial"
+    "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "🤖 ML Signal", "📚 Tutorial"
 ])
 # Tab "Open=Low" & "Gap Up/Down" SETARA dgn "Kandidat" (bukan sub-menu tersembunyi di
 # dalam tab "Semua") - keduanya TETAP eksploratif/belum dibacktest, cuma diberi status
@@ -1095,15 +1053,8 @@ with t_kandidat:
             show["Quality Score"] = show["Quality Score"].map(lambda x: f"{float(x):.1f}" if pd.notnull(x) and x != "" else "-")
         if "Risiko %" in show.columns:
             show["Risiko %"] = show["Risiko %"].map(lambda x: f"{x:.1f}%" if pd.notnull(x) else "-")
-        # VCP Kuat (kontraksi volatilitas sebelum breakout, referensi Minervini/VCP) - INFO
-        # + sudah dipakai boost ranking di build_trade_candidates(), bukan filter keras (lihat
-        # komentar di screener.py kenapa: win rate/SL rate membaik tapi median return
-        # kelompoknya tetap negatif - bukan sinyal "pasti untung", cuma kecenderungan lebih
-        # baik).
-        if "VCP Kuat" in show.columns:
-            show["VCP Kuat"] = show["VCP Kuat"].map(lambda x: "💪 Ya" if x else "-")
         # Momentum 5 Hari Beruntun + Volume Naik (pola dari kursus user, TERVALIDASI lebih
-        # kuat dari VCP - avg return +0,43%/+1,51% 1D/5D, split-half konsisten POSITIF di
+        # kuat - avg return +0,43%/+1,51% 1D/5D, split-half konsisten POSITIF di
         # kedua paruh) - INFO + boost ranking (lihat komentar di screener.py).
         if "Momentum 5 Hari" in show.columns:
             show["Momentum 5 Hari"] = show["Momentum 5 Hari"].map(lambda x: "🚀 Ya" if x else "-")
@@ -1122,11 +1073,11 @@ with t_kandidat:
             "RR", "Risiko %", "Entry", "Tanggal Harga", "Target", "Stop Loss", kolom_sl_ref,
             "Rekomendasi", "Confidence", "Quality", "Quality Score", "Trend", "Smart Money", "Momentum",
             "Perubahan %", "Naik dari Open %", "Volume Ratio", "Value Traded (Rp)", "Hari Likuid (20h)", "Status Breakout",
-            # VCP Kuat & Momentum 5 Hari dipindah ke PALING AKHIR (saran user) - relatif jarang
+            # Momentum 5 Hari dipindah ke PALING AKHIR (saran user) - relatif jarang
             # terisi (cuma sedikit saham yang lolos kriteria ini tiap hari), jadi lebih pas di
             # ujung drpd di tengah tabel yang bikin kolom2 utama (RR/Entry/Target/SL) makin ke
             # kanan/tersembunyi kalau layar sempit.
-            "VCP Kuat", "Momentum 5 Hari",
+            "Momentum 5 Hari",
         ]
         kolom_tampil.insert(2, "Sektor")
         kolom_tampil = [col for col in kolom_tampil if col in show.columns]
@@ -3775,94 +3726,6 @@ with t_ml:
     else: st.info("Tidak ada data cukup untuk menghitung ML Signal. Coba refresh data.")
     st.divider()
     st.caption("🤖 **Disclaimer:** ML Signal menggunakan ensemble teknikal sederhana. Bukan deep learning atau AI canggih. Selalu konfirmasi dengan analisis fundamental dan manajemen risiko.")
-
-# ============================================================================
-# TAB 17: OPTIONS ANALYSIS (Dari app_premium_complete.py)
-# ============================================================================
-with t_options:
-    st.markdown("## 📉 Options Analysis (Theoretical)")
-    st.caption("Analisis opsi teoritis menggunakan Black-Scholes Model. Untuk edukasi & hedging strategy.")
-    opt_kode = st.selectbox("Pilih Saham", options=table["Kode"].tolist() if not table.empty else [], key="opt_kode")
-    # pd.notna & > 0 - saham dgn histori tipis/gappy (umum sesudah universe diperluas ke 962
-    # saham) bisa punya Close terakhir NaN. round(NaN/25) crash ValueError kalau tidak
-    # dijaga di sini (S<=0 di black_scholes() TIDAK menangkap NaN krn "NaN <= 0" == False).
-    opt_data_valid = opt_kode in price_data and pd.notna(price_data[opt_kode]['Close'].iloc[-1]) and price_data[opt_kode]['Close'].iloc[-1] > 0
-    if opt_data_valid:
-        df_opt = price_data[opt_kode]
-        S = float(df_opt['Close'].iloc[-1])
-        # Reset Strike Price ke ATM kalau saham GANTI - widget dgn key="opt_K" tidak pernah
-        # membaca ulang value= sesudah render pertama (perilaku standar Streamlit), jadi
-        # tanpa ini Strike bisa nyangkut di harga saham SEBELUMNYA sewaktu pindah saham -
-        # call/put jadi ekstrem deep ITM/OTM (Delta 1/0, Gamma & Vega ~0) tanpa user sadar
-        # itu bukan mispricing, cuma strike yang salah nyangkut.
-        if st.session_state.get("_opt_last_kode") != opt_kode:
-            st.session_state["opt_K"] = float(round(S / 25) * 25)
-            st.session_state["_opt_last_kode"] = opt_kode
-        st.markdown("### ⚙️ Parameters")
-        oc1, oc2, oc3, oc4 = st.columns(4)
-        with oc1: K = st.number_input("Strike Price (Rp)", min_value=0.0, value=float(round(S / 25) * 25), step=25.0, key="opt_K")
-        with oc2: days = st.number_input("Days to Expiry", min_value=1, value=30, step=1, key="opt_days")
-        with oc3: r = st.number_input("Risk-Free Rate (%)", min_value=0.0, value=6.5, step=0.1, key="opt_r") / 100
-        with oc4: vol_input = st.number_input("Volatility (%)", min_value=1.0, value=30.0, step=1.0, key="opt_vol")
-        T = days / 365
-        call_result = black_scholes(S, K, T, r, vol_input / 100, 'call')
-        put_result = black_scholes(S, K, T, r, vol_input / 100, 'put')
-        st.divider()
-        st.markdown("### 📊 Greeks & Pricing")
-        g1, g2 = st.columns(2)
-        with g1:
-            st.markdown("**🟢 CALL OPTION**")
-            if call_result:
-                st.markdown(f"""<div style="background:#0f172a;border-radius:10px;padding:14px;border:1px solid #16a34a;"><div style="font-size:24px;font-weight:700;color:#16a34a;">Rp{call_result['price']:,.0f}</div><div style="font-size:11px;color:#94a3b8;margin-top:8px;"><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Delta</span><span style="color:#e2e8f0;">{call_result['delta']:.4f}</span></div><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Gamma</span><span style="color:#e2e8f0;">{call_result['gamma']:.6f}</span></div><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Theta</span><span style="color:#e2e8f0;">{call_result['theta']:.4f}</span></div><div style="display:flex;justify-content:space-between;"><span>Vega</span><span style="color:#e2e8f0;">{call_result['vega']:.4f}</span></div></div></div>""", unsafe_allow_html=True)
-                st.caption("💡 **Delta** = sensitivitas harga opsi terhadap harga saham | **Gamma** = perubahan delta | **Theta** = decay waktu/hari | **Vega** = sensitivitas terhadap volatilitas")
-        with g2:
-            st.markdown("**🔴 PUT OPTION**")
-            if put_result:
-                st.markdown(f"""<div style="background:#0f172a;border-radius:10px;padding:14px;border:1px solid #dc2626;"><div style="font-size:24px;font-weight:700;color:#dc2626;">Rp{put_result['price']:,.0f}</div><div style="font-size:11px;color:#94a3b8;margin-top:8px;"><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Delta</span><span style="color:#e2e8f0;">{put_result['delta']:.4f}</span></div><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Gamma</span><span style="color:#e2e8f0;">{put_result['gamma']:.6f}</span></div><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Theta</span><span style="color:#e2e8f0;">{put_result['theta']:.4f}</span></div><div style="display:flex;justify-content:space-between;"><span>Vega</span><span style="color:#e2e8f0;">{put_result['vega']:.4f}</span></div></div></div>""", unsafe_allow_html=True)
-        st.divider()
-        st.markdown("### 📈 Volatility Analysis (IV Rank Proxy)")
-        iv_data = calculate_iv_rank(df_opt, window=252)
-        if iv_data:
-            iv1, iv2, iv3, iv4, iv5 = st.columns(5)
-            iv1.metric("Current HV", f"{iv_data['current_hv']:.1f}%"); iv2.metric("52W High", f"{iv_data['52w_high']:.1f}%"); iv3.metric("52W Low", f"{iv_data['52w_low']:.1f}%"); iv4.metric("IV Rank", f"{iv_data['iv_rank']:.0f}%"); iv5.metric("IV Percentile", f"{iv_data['iv_percentile']:.0f}%")
-            iv_color = "#16a34a" if iv_data['iv_rank'] > 70 else ("#dc2626" if iv_data['iv_rank'] < 30 else "#eab308")
-            st.markdown(f"""<div style="background:#0f172a;border-radius:8px;padding:10px;border-left:4px solid {iv_color};margin-top:8px;"><div style="font-size:13px;color:{iv_color};font-weight:600;">{iv_data['interpretation']}</div><div style="font-size:11px;color:#94a3b8;margin-top:4px;">{'IV tinggi = premium mahal = strategi SELL (Covered Call/Naked Put)' if iv_data['iv_rank'] > 70 else 'IV rendah = premium murah = strategi BUY (Long Call/Long Put)' if iv_data['iv_rank'] < 30 else 'IV normal = strategi spread atau iron condor'}</div></div>""", unsafe_allow_html=True)
-        st.divider()
-        st.markdown("### 🎯 Expected Move")
-        em = expected_move(S, vol_input, days)
-        if em:
-            st.markdown(f"""<div style="background:#1e293b;border-radius:10px;padding:14px;text-align:center;border:1px solid #334155;"><div style="font-size:12px;color:#94a3b8;">EXPECTED MOVE ({days} HARI)</div><div style="font-size:28px;font-weight:700;color:#38bdf8;margin:8px 0;">±{em['move_pct']:.1f}%</div><div style="font-size:14px;color:#e2e8f0;">Range: {em['range']}</div></div>""", unsafe_allow_html=True)
-            st.caption("💡 Expected move dari harga saham berdasarkan volatilitas saat ini. Kalau Anda yakin saham akan bergerak lebih dari ini, strategi options bisa profitable.")
-        st.divider()
-        st.markdown("### 📋 Theoretical Option Chain")
-        with st.expander("Lihat Option Chain (Edukasi)", expanded=False):
-            chain = generate_option_chain(S, S, vol_input, r, days)
-            if chain:
-                chain_df = pd.DataFrame(chain)
-                def color_moneyness(val):
-                    if "ATM" in val: return "background-color:#1e293b;color:#38bdf8;font-weight:bold;"
-                    if "ITM" in val: return "background-color:#065f46;color:#4ade80;"
-                    if "OTM" in val: return "background-color:#0f172a;color:#94a3b8;"
-                    return ""
-                styler_chain = chain_df.style
-                if "Moneyness" in chain_df.columns: styler_chain = styler_chain.map(color_moneyness, subset=["Moneyness"])
-                st.dataframe(styler_chain, use_container_width=True, hide_index=True, height=400)
-        st.divider()
-        st.markdown("### 🛠️ Strategy Builder (Edukasi)")
-        st.caption("Pilih strategi untuk melihat payoff diagram teoritis")
-        strat = st.selectbox("Strategi", ["Long Call (Bullish)", "Long Put (Bearish)", "Covered Call (Income)", "Protective Put (Hedge)", "Bull Call Spread", "Bear Put Spread", "Iron Condor (Sideways)"], key="opt_strat")
-        if "Long Call" in strat: st.info("📗 **Long Call**: Beli Call OTM. Profit kalau saham naik > strike + premium. Risiko terbatas = premium yang dibayar.")
-        elif "Long Put" in strat: st.info("📕 **Long Put**: Beli Put OTM. Profit kalau saham turun < strike - premium. Risiko terbatas = premium yang dibayar.")
-        elif "Covered Call" in strat: st.info("📘 **Covered Call**: Punya saham + jual Call ATM. Income dari premium. Risiko: saham bisa dipanggil kalau naik > strike.")
-        elif "Protective Put" in strat: st.info("📙 **Protective Put**: Punya saham + beli Put. Asuransi downside. Biaya = premium put.")
-        elif "Bull Call" in strat: st.info("📗 **Bull Call Spread**: Beli Call ITM + jual Call OTM. Biaya lebih murah dari Long Call. Profit terbatas.")
-        elif "Bear Put" in strat: st.info("📕 **Bear Put Spread**: Beli Put ITM + jual Put OTM. Biaya lebih murah dari Long Put. Profit terbatas.")
-        elif "Iron Condor" in strat: st.info("📊 **Iron Condor**: Jual Call Spread + Jual Put Spread. Profit kalau saham sideways. Risiko terbatas.")
-    elif opt_kode in price_data:
-        st.warning(f"⚠️ Data harga {opt_kode} tidak valid (kosong/NaN) - tidak bisa menghitung opsi. Coba saham lain.")
-    else: st.info("Pilih saham untuk melihat analisis options.")
-    st.divider()
-    st.caption("⚠️ **Disclaimer:** IDX tidak memiliki options market aktif untuk retail. Modul ini untuk edukasi dan hedging simulation.")
 
 # ============================================================================
 # AUTO-REFRESH SCHEDULER & FOOTER
