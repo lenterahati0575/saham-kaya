@@ -4114,6 +4114,14 @@ Tab "🤖 ML Signal" (ensemble teknikal rule-based: Trend MA + Momentum + Volume
 **Yang tetap:** `calculate_atr()` (dipakai bagian lain), tab Kandidat dan tab lain. Bagian README lama yang membahas validasi ML Signal dibiarkan sebagai catatan riset.
 **Memulihkan:** kode lengkap ada di riwayat git, commit `fcb62d1` (versi terakhir di `main` sebelum penghapusan ini).
 Tes: seluruh suite 285 lolos.
+## Tab Sentiment DIHAPUS (2026-12-08)
+
+Tab "📰 Sentiment" (agregasi sentimen berita pasar modal Indonesia dari RSS CNBC Indonesia, IDX Channel, Katadata, dengan cadangan NewsAPI) **dihapus atas permintaan user pada 8 Des 2026**.
+
+**Yang dihapus:** tab, `fetch_sentiment_news()`, `_fetch_rss_news()`, `_classify_sentiment()`, daftar kata dan feed (`_RSS_FEEDS`, `_NEWS_DOMAINS`, `_NEWS_RELEVANCE_KEYWORDS`, dan sejenisnya) di `app.py`. Tidak ada tes yang terkait.
+**Yang tetap:** tab Kandidat dan tab lain. Secret `NEWSAPI_KEY` bila pernah diisi di Streamlit Cloud tidak lagi dipakai dan boleh dihapus.
+**Memulihkan:** kode lengkap ada di riwayat git, commit `8bcaf12` (versi terakhir sebelum penghapusan ini).
+Tes: seluruh suite 285 lolos.
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash

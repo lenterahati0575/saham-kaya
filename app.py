@@ -290,133 +290,6 @@ def planetary_cycle_analysis(pivot_low_date, pivot_high_date, current_date=None)
     all_cycles.sort(key=lambda x: x["days_from_now"])
     return all_cycles
 
-# Domain resmi berita finansial Indonesia - membatasi hasil NewsAPI supaya tidak kena
-# artikel PR global tak relevan yang kebetulan cocok kata kunci longgar (mis. boilerplate
-# "the Company's common stock" di press release GlobeNewswire yang tidak ada hubungan
-# dengan pasar modal Indonesia sama sekali - bug yang ditemukan & diperbaiki di sini).
-_NEWS_DOMAINS = "cnbcindonesia.com,kontan.co.id,bisnis.com,investor.id,idxchannel.com,katadata.co.id"
-_NEWS_RELEVANCE_KEYWORDS = ["ihsg", "saham", "bursa", "emiten", "rupiah", "bei", "reksadana",
-                            "investor", "obligasi", "dividen", "ipo", "market cap", "kapitalisasi"]
-
-# RSS feed GRATIS, TIDAK butuh API key - sumber UTAMA berita sekarang (lihat
-# fetch_sentiment_news()). Ditemukan & diverifikasi manual (bukan asumsi) - kontan.co.id
-# & bisnis.com/rss KEDUANYA balas 403 (blokir bot) walau pakai User-Agent browser wajar,
-# TIDAK dipaksa dgn teknik bypass apa pun (di luar scope yang boleh dibantu) - jadi cuma
-# 3 sumber ini yang dipakai. CNBC Indonesia "/market/" memang topik market; IDX Channel &
-# Katadata RSS-nya UMUM (bukan khusus market) - filter _NEWS_RELEVANCE_KEYWORDS di atas
-# menyaring yang tidak relevan dari 2 sumber itu.
-_RSS_FEEDS = [
-    ("CNBC Indonesia", "https://www.cnbcindonesia.com/market/rss/"),
-    ("IDX Channel", "https://www.idxchannel.com/rss"),
-    ("Katadata", "https://katadata.co.id/rss"),
-]
-_RSS_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                               "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
-_SENTIMENT_POSITIVE_WORDS = ["naik", "rebound", "cuan", "profit", "bullish", "membeli", "net buy", "menguat", "positif", "optimis"]
-_SENTIMENT_NEGATIVE_WORDS = ["turun", "jual", "bearish", "rugi", "loss", "melemah", "net sell", "jual asing", "inflasi", "resesi"]
-
-
-def _classify_sentiment(title_lower: str) -> str:
-    """Sentimen KASAR dari kata kunci di judul saja (bukan analisis NLP sungguhan) - dipakai
-    baik utk hasil RSS maupun NewsAPI, supaya logikanya SATU tempat, tidak dobel-tulis."""
-    pos_count = sum(1 for w in _SENTIMENT_POSITIVE_WORDS if w in title_lower)
-    neg_count = sum(1 for w in _SENTIMENT_NEGATIVE_WORDS if w in title_lower)
-    if pos_count > neg_count:
-        return "positive"
-    elif neg_count > pos_count:
-        return "negative"
-    return "neutral"
-
-
-def _fetch_rss_news(max_items: int = 10) -> list[dict]:
-    """Ambil berita dari RSS feed GRATIS (lihat _RSS_FEEDS) - TIDAK butuh API key sama
-    sekali, beda dari NewsAPI yang butuh NEWSAPI_KEY (dan free-tier NewsAPI sebenarnya
-    TIDAK boleh dipakai di app publik/production per Terms of Service mereka). Tiap feed
-    dicoba independen - kalau satu gagal (timeout/403/dst), lanjut ke feed berikutnya,
-    TIDAK menggagalkan semuanya."""
-    import requests
-    import xml.etree.ElementTree as ET
-    news_items = []
-    for source_name, url in _RSS_FEEDS:
-        try:
-            resp = requests.get(url, timeout=10, headers=_RSS_HEADERS)
-            if resp.status_code != 200:
-                continue
-            root = ET.fromstring(resp.content)
-            for item in root.findall(".//item")[:max_items]:
-                title = (item.findtext("title") or "").strip()
-                if not title:
-                    continue
-                title_lower = title.lower()
-                if not any(kw in title_lower for kw in _NEWS_RELEVANCE_KEYWORDS):
-                    continue
-                news_items.append({
-                    "headline": title,
-                    "sentiment": _classify_sentiment(title_lower),
-                    "source": source_name,
-                    "time": "recent",
-                    "link": (item.findtext("link") or "").strip(),
-                })
-        except Exception:
-            continue  # feed ini gagal - lanjut ke feed lain, JANGAN gagalkan semuanya
-    return news_items
-
-
-@st.cache_data(ttl=1800)
-def fetch_sentiment_news():
-    """Bug nyata dari laporan user: 'berita terkini tidak pernah berubah' - sebelum ini,
-    kalau NEWSAPI_KEY belum diisi (ATAU panggilan API-nya gagal), fungsi diam2 jatuh ke 3
-    berita CONTOH yang di-hardcode (dgn timestamp palsu "2h ago" dkk yang memang tidak
-    pernah berubah) - sudah ada peringatan kuning di UI soal ini, tapi user tidak
-    menyadarinya/inginnya beneran live. Fix: sumber UTAMA sekarang RSS feed GRATIS
-    (_fetch_rss_news(), TIDAK butuh API key sama sekali) - NewsAPI jadi cadangan KEDUA
-    (kalau RSS kosong & key tersedia), baru fallback statis kalau KEDUANYA gagal."""
-    import requests
-    news_items = _fetch_rss_news()
-
-    if not news_items:
-        try:
-            api_key = st.secrets.get("NEWSAPI_KEY", "")
-            if api_key:
-                params = {
-                    "q": '"IHSG" OR "bursa saham" OR "bursa efek" OR "harga saham"',
-                    "domains": _NEWS_DOMAINS, "language": "id", "sortBy": "publishedAt",
-                    "pageSize": 10, "apiKey": api_key,
-                }
-                resp = requests.get("https://newsapi.org/v2/everything", params=params, timeout=10)
-                data = resp.json()
-                if data.get("status") == "ok":
-                    for a in data.get("articles", [])[:8]:
-                        title = a.get("title", "")
-                        title_lower = title.lower()
-                        # Filter relevansi tambahan - kalaupun domain sudah dibatasi ke situs
-                        # finansial, artikel di situs itu bisa saja bukan soal saham (mis.
-                        # kanal properti/otomotif) - buang kalau tidak ada kata kunci pasar modal.
-                        if not any(kw in title_lower for kw in _NEWS_RELEVANCE_KEYWORDS):
-                            continue
-                        news_items.append({"headline": title, "sentiment": _classify_sentiment(title_lower),
-                                            "source": a.get("source", {}).get("name", "News"), "time": "recent",
-                                            "link": a.get("url", "")})
-        except Exception:
-            pass
-    # is_fallback=True: RSS KOSONG (semua feed gagal) DAN (NEWSAPI_KEY belum diisi ATAU
-    # panggilan API-nya juga gagal) - berita di bawah ini CONTOH STATIS (bukan live), harus
-    # ditandai jelas ke user supaya tidak dikira berita real hari ini (timestamp "2h ago"
-    # dkk itu teks tetap, tidak pernah berubah sungguhan).
-    is_fallback = not news_items
-    if is_fallback:
-        news_items = [{"headline": "IHSG Rebound 18% dari Low, Analis: Belum Konfirmasi Bull Run", "sentiment": "neutral", "source": "IDX Channel", "time": "2h ago"},
-                      {"headline": "Asing Net Buy Rp500M Hari Ini, Fokus ke BBCA dan BMRI", "sentiment": "positive", "source": "Kontan", "time": "5h ago"},
-                      {"headline": "Rupiah Melemah ke Rp18.200, BI Rate Diproyeksi Turun", "sentiment": "negative", "source": "Bisnis Indonesia", "time": "4h ago"}]
-    pos = sum(1 for n in news_items if n["sentiment"] == "positive"); neg = sum(1 for n in news_items if n["sentiment"] == "negative"); neu = sum(1 for n in news_items if n["sentiment"] == "neutral"); total = len(news_items)
-    sentiment_score = ((pos - neg) / total * 100) if total > 0 else 0
-    if sentiment_score > 20: overall = "🟢 BULLISH"; color = "#16a34a"
-    elif sentiment_score > 5: overall = "🟡 SLIGHTLY BULLISH"; color = "#eab308"
-    elif sentiment_score > -5: overall = "⚪ NEUTRAL"; color = "#6b7280"
-    elif sentiment_score > -20: overall = "🟠 SLIGHTLY BEARISH"; color = "#f97316"
-    else: overall = "🔴 BEARISH"; color = "#dc2626"
-    return {"items": news_items, "positive": pos, "negative": neg, "neutral": neu, "score": round(sentiment_score, 1), "overall": overall, "color": color, "is_fallback": is_fallback}
-
 def check_alert_conditions(ihsg_gann_data, current_price, prev_price=None):
     alerts = []
     if ihsg_gann_data is None: return alerts
@@ -901,9 +774,9 @@ with exp_col2:
 # placeholder palsu spt BrokerAPI - beda kasus) siapa tahu berguna lagi nanti; data yang
 # SUDAH terlanjur tersimpan di Google Sheets TIDAK dihapus (bukan kewenangan/akses sesi
 # ini - hapus manual sendiri di sheet-nya kalau mau).
-t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_tutorial = st.tabs([
+t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_tutorial = st.tabs([
     "🏆 Kandidat", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
-    "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "📚 Tutorial"
+    "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📚 Tutorial"
 ])
 # Tab "Open=Low" & "Gap Up/Down" SETARA dgn "Kandidat" (bukan sub-menu tersembunyi di
 # dalam tab "Semua") - keduanya TETAP eksploratif/belum dibacktest, cuma diberi status
@@ -3575,37 +3448,6 @@ with t_astro:
                "Time Cycle Gann yang jadi salah satu komponennya SUDAH diuji historis untuk IHSG dan hit "
                "rate-nya setara hari acak (lihat tab 'IHSG Analysis') - anggap Astronacci sepenuhnya "
                "eksploratif/hiburan, jangan jadi dasar keputusan entry/exit sendirian.")
-
-# ============================================================================
-# TAB 15: SENTIMENT ANALYSIS (Dari app_premium_complete.py)
-# ============================================================================
-with t_sentiment:
-    st.markdown("## 📰 Market Sentiment Analysis")
-    st.caption("Agregasi sentimen dari berita pasar modal Indonesia. Update otomatis setiap 30 menit.")
-    sentiment = fetch_sentiment_news()
-    if sentiment.get("is_fallback"):
-        st.warning("⚠️ **Berita di bawah ini CONTOH statis, BUKAN berita live** - `NEWSAPI_KEY` belum "
-                   "diisi di Settings > Secrets atau panggilan API gagal. Jangan jadikan headline & "
-                   "timestamp di bawah sebagai berita hari ini.")
-    s1, s2, s3, s4 = st.columns(4)
-    s1.metric("Positive", sentiment["positive"]); s2.metric("Negative", sentiment["negative"]); s3.metric("Neutral", sentiment["neutral"]); s4.metric("Sentiment Score", f"{sentiment['score']:+.1f}")
-    st.markdown(f"""<div style="background:#1e293b;border-radius:10px;padding:14px;border:1px solid {sentiment['color']};margin:12px 0;"><div style="font-size:14px;color:{sentiment['color']};font-weight:700;">Overall Sentiment: {sentiment['overall']}</div></div>""", unsafe_allow_html=True)
-    score = sentiment["score"]; gauge_pos = max(0, min(100, 50 + score))
-    st.markdown(f"""<div style="background:#0f172a;border-radius:8px;height:24px;overflow:hidden;margin:12px 0;"><div style="background:linear-gradient(90deg,#dc2626,#eab308,#16a34a);width:100%;height:100%;position:relative;"><div style="position:absolute;left:{gauge_pos}%;top:0;bottom:0;width:4px;background:#fff;box-shadow:0 0 8px #fff;"></div></div></div><div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;"><span>🔴 Bearish (-100)</span><span>⚪ Neutral (0)</span><span>🟢 Bullish (+100)</span></div>""", unsafe_allow_html=True)
-    st.divider()
-    st.markdown("### 📰 Berita Terkini")
-    for item in sentiment["items"]:
-        color = "#16a34a" if item["sentiment"] == "positive" else ("#dc2626" if item["sentiment"] == "negative" else "#6b7280")
-        icon = "🟢" if item["sentiment"] == "positive" else ("🔴" if item["sentiment"] == "negative" else "⚪")
-        link = item.get("link", "")
-        # Headline jadi <a> yang bisa diklik kalau ada link (RSS/NewsAPI) - target="_blank"
-        # (tab baru, tidak keluar dari dashboard). Fallback statis TIDAK punya link sungguhan
-        # (headline-nya sendiri contoh, bukan artikel nyata) - tampil sbg teks polos spt sblmnya.
-        headline_html = (f'<a href="{link}" target="_blank" style="color:#e2e8f0;text-decoration:none;">{item["headline"]} 🔗</a>'
-                          if link else item["headline"])
-        st.markdown(f"""<div style="background:#1e293b;border-radius:8px;padding:10px;margin-bottom:6px;border-left:3px solid {color};"><div style="font-size:12px;color:#e2e8f0;">{icon} {headline_html}</div><div style="font-size:10px;color:#94a3b8;margin-top:4px;">{item['source']} · {item['time']}</div></div>""", unsafe_allow_html=True)
-    st.divider()
-    st.caption("💡 **Tips:** Sentimen negatif yang berlebihan bisa jadi sinyal contrarian (beli saat panic). Sentimen positif ekstrem bisa jadi sinyal distribusi (jual saat euphoria).")
 
 # ============================================================================
 # AUTO-REFRESH SCHEDULER & FOOTER
