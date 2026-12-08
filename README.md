@@ -4070,99 +4070,20 @@ investor; bukti historis utk melonggarkannya SANGAT kurang (10 th: 7 sinyal seje
 Tes: 8 test baru (`tests/test_scorecard.py`: regime pemulihan & ambang rebound, label regime tanpa lookahead, Wilson, ringkas, Papan Skor) -> 359
 total, semua lolos; AppTest live (checkbox, banner, Papan Skor dgn jurnal palsu lokal) tanpa exception.
 
-## Tab Peluang: Kandidat "Mau Naik" (Breakout atau Belum) + Status IHSG + Forward Test (2026-12-04)
+## Tab Peluang DIHAPUS (2026-12-08)
 
-**Latar belakang.** User: banyak saham tidak muncul di screener tetapi justru naik lebih tinggi; swing tidak harus menunggu breakout
-(setelah pivot low, saham sering naik cukup tinggi dulu); bila IHSG bearish peluang kecil, tetapi saat IHSG mulai rebound peluang bermunculan.
-Diuji ulang dari nol (891 saham IDX likuid, nilai transaksi >= Rp5 M/hari, 2014-2026; entry = buka besok; biaya 0,4% + selip menurut
-likuiditas; keluar = stop awal + trailing low 10 hari, tanpa target, maks 90 hari; selang 95% = bootstrap per bulan; model = gradient
-boosting walk-forward per tahun).
+Tab "🎯 Peluang" (kandidat "mau naik": Breakout / Pivot naik, status IHSG tiga keadaan, rencana beli, log harian, panel Pantauan pasar Top Gainer/Value/Volume) dibangun 4-7 Des 2026 dan **dihapus atas keputusan user pada 8 Des 2026**.
 
-**Temuan (jangan dibaca lebih dari yang tertulis):**
+**Alasan.** Aturannya hanya punya keunggulan kecil di uji lama 2014-2026 (rata-rata sekitar +0,2 sampai +0,3 kali risiko pada kelompok terbaik; 891 saham likuid), dan buktinya tidak merata antar tahun. Pada 8 Des 2026 aturan itu dijalankan ulang pada tiap hari 6 Okt - 7 Des
+(data dipotong sampai hari itu, aturan keluar sama, bersih biaya dan selip, semua posisi dinilai pada harga terbaru): sinyal pertama tiap saham (125 saham) rata-rata **-0,49 kali risiko** (selang 95% -0,66..-0,24), -6,1% per transaksi, hanya 22% untung;
+naik kotor dari buka hari masuk -3,4% dibanding rata-rata saham likuid -1,9% pada tanggal yang sama. Kelompok "Sedang" (dasar rencana beli) paling buruk, -0,65R. Syarat kelayakan yang ditetapkan (minimal 100 transaksi tutup per sistem, minimal 3 bulan,
+selang R di atas nol) tidak terpenuhi, sedangkan bukti terbaru berlawanan. Catatan batas: simulasi ulang (bukan log nyata), satu rezim pasar (IHSG jatuh dari 6.686 ke 4.904 lalu mendatar), sinyal berurutan banyak yang berulang.
 
-| Temuan | Angka |
-|---|---|
-| Layar lama (breakout hari itu + RR) | ~1,5 sinyal/hari, hanya ~2% saham "naik besar" tertangkap; 94% yang terlewat belum breakout hari itu; yang lolos median sudah +73%/20 hari, RSI ~80 |
-| Target tetap (3 ATR) memotong keuntungan | semua cara memilih ~0 R; dengan trailing: 5 teratas momentum +0,38, model +0,46 (selang 0,28..0,67), acak -0,02 |
-| Stop sempit merugikan | stop 1 ATR: PF 0,75, R -0,27 (selang -0,33..-0,22). RR "15x" pada stop 2% lebih banyak mencerminkan penyebut kecil daripada peluang |
-| Pivot naik, masuk dini rugi | naik 5-10% dari pivot: R -0,09; 20-35%: +0,12; 35-60%: +0,12; pivot < 15 hari: ~0, 16-30 hari: +0,12 |
-| Pivot naik (semua) vs breakout | +0,06 (-0,05..0,16) vs semua breakout +0,16 (0,04..0,27); ranking model tanpa syarat setup +0,15 (0,05..0,26) |
-| IHSG tiga keadaan | rebound (pivot +5%, di atas MA20, < MA200) gagal menembus pivot lagi 18% vs bear 52%; naik 10-20% dari pivot: 4% gagal |
-| Memilih saham menurut keadaan | Bull: momentum/model +0,27..0,30 (selang > 0); Rebound: pivot naik +0,19 (-0,16..0,55), tidak terbukti; Bear: ~0 |
-| 2026 | hampir semua bulan negatif untuk semua cara, termasuk rebound tahun ini |
+**Yang dihapus:** `peluang.py`, `peluang_gsheet.py`, `peluang_log_harian.py`, workflow `.github/workflows/peluang_log.yml` (jadwal log harian berhenti), tiga berkas tes Peluang/Pantauan, dan blok tab di `app.py`.
+**Yang tetap:** perbaikan pengambilan harga satu ticker di `screener.py` (`tests/test_fetch_satu_ticker.py`), tab Kandidat dan semua tab lain. Worksheet `LOG_PELUANG` di Google Sheet TIDAK dihapus (hapus manual bila tidak diperlukan).
+**Memulihkan:** seluruh kode ada di riwayat git, commit `0e542df` (versi terakhir sebelum dihapus), mis. `git checkout 0e542df -- peluang.py peluang_gsheet.py peluang_log_harian.py tests/test_peluang.py tests/test_peluang_lengkap.py tests/test_pantauan.py`.
 
-**Yang dibangun** (`peluang.py`, tab "🎯 Peluang", murni tampilan + log; tidak membuka posisi, tidak menyentuh jurnal Google Sheets):
-status IHSG (BULL / REBOUND / BEAR), dua jenis kandidat berlabel "Breakout?" (Sudah / Belum + jarak ke high 20 hari), Stop Awal (breakout: 2 ATR;
-pivot: di bawah pivot low, maks 12%), kolom Trailing (low 10 hari), Lot dari Risiko per Trade, Keyakinan (Tinggi hanya untuk 5 teratas
-momentum 60 hari saat BULL - satu-satunya kombinasi yang selangnya > 0; Sedang/Rendah selebihnya) berikut bukti uji per baris. "Pivot awal"
-(naik 5-20% dari pivot) disembunyikan secara default karena di uji merugi.
-
-**Forward test mandiri.** Jurnal lama berbasis TP/SL tetap & force-sell per tipe, tidak cocok dengan trailing tanpa target, jadi tab ini
-tidak memakainya: unduh log CSV hari ini, simpan, lalu unggah log-log lama - tiap kandidat disimulasikan dengan aturan yang sama pada
-harga terbaru, dirangkum per Setup x Keadaan IHSG dengan win rate + selang Wilson dan penanda "belum cukup (<30 trade)". Logika keluar
-dicocokkan dengan backtest pada 900 posisi nyata: 0 selisih.
-
-**Keterbatasan:** survivorship bias (daftar ticker = yang masih tercatat), ARA/ARB/antrean/tick size belum dimodelkan, hanya ~10 episode rebound,
-model tidak dipasang (versi 1 berbasis aturan - model menyusul bila forward test mendukung), data live 1 tahun (cukup untuk MA200, belum
-untuk riwayat lebih panjang), win rate hanya ~25-30% (untung dari sedikit trade besar). Hasil uji historis, bukan saran investasi.
-
-Tes: 20 test baru (`tests/test_peluang.py`) -> total 379, semua lolos.
-
-### Pembaruan 2026-12-04: tampilan mudah dibaca + uji bersamaan dengan Kandidat lama
-
-**Tampilan.** Tabel default hanya 6 kolom (Kode, Status, Harga, Stop, Rugi bila kena stop %, Keyakinan); kolom teknis di balik kotak
-"Tampilkan semua kolom teknis". Klik satu baris -> kartu penjelasan bahasa sehari-hari (Kenapa muncul / Rencana / Hati-hati / Bukti uji) + chart.
-Di atas daftar ada kotak "Seberapa layak dipercaya?" yang menyebut apa adanya: hasil terbaik di uji +0,2..+0,3 R per trade, win rate 25-30%,
-bukti live belum ada. Keyakinan tetap dari tabel BUKTI (`peluang.BUKTI`) - penyajian diubah, angka dan tingkat keyakinan TIDAK.
-
-**Uji bersamaan.** Log CSV kini punya kolom `Sistem`: `Peluang` (semua tingkat keyakinan, tanpa filter tampilan) dan `Kandidat lama` (daftar
-`build_trade_candidates` yang tampil di tab Kandidat; kosong bila IHSG Bearish dan Mode Pemulihan mati - itu memang tidak ada sinyal). Kandidat
-lama memakai Stop Loss miliknya sebagai Stop Awal; targetnya diabaikan supaya KEDUA sistem dinilai dengan aturan keluar yang sama (masuk buka
-besok, stop naik mengikuti low 10 hari, maks 90 hari, biaya sama). Jurnal lama (TP/SL) tidak diubah. Log lama tanpa kolom `Sistem` dianggap Peluang.
-`bandingkan_sistem()` merangkum per sistem (N tutup, win rate + selang Wilson, rata-rata R, profit factor, total R).
-
-**Kapan boleh menyimpulkan (ditulis sebelum datanya ada):** minimal 100 trade tutup per sistem dan 3 bulan; Peluang dianggap lebih baik hanya bila rata-rata R
-lebih tinggi dan selangnya tidak mencakup nol. Bila tidak lebih baik dari Kandidat lama, tidak dipertahankan hanya karena lebih banyak nama. Pencatatan
-masih manual (unduh log tiap hari bursa); otomatisasi lewat GitHub Actions ke worksheet terpisah belum dibuat karena menyentuh Google Sheets pengguna.
-
-**Batas jumlah lot (2026-12-07).** Rumus lama `lot = Total Equity x risiko% / (harga - stop) / 100` tidak membatasi nilai posisi: stop sangat dekat
-(mis. 0,5%) bisa menghasilkan posisi 2x modal, dan tidak memeriksa likuiditas. Kini `lot_terbatas()` memotong lot oleh (a) nilai satu posisi <= 20% Total Equity
-dan (b) <= 2% nilai transaksi harian rata-rata 20 hari saham itu. Kedua angka adalah **pilihan pengaman, bukan hasil uji**, dan bisa diubah di panel
-"Batas jumlah lot" tab Peluang. Tabel lengkap menambah kolom *Lot Dibatasi Oleh* (Risiko/Modal/Likuiditas), *Nilai Posisi (Rp)* dan *Rugi bila Stop (Rp)*; lot < 1 setelah
-dipotong = tidak dibeli dengan aturan ini. Batas total risiko untuk beberapa posisi sekaligus belum ada (tab ini hanya daftar kandidat).
-
-**Rencana beli (2026-12-07).** Daftar kandidat BUKAN daftar belanja. Kolom *Urutan Beli* menandai nama yang masuk rencana, mengikuti urutan tabel (keyakinan, lalu momentum),
-dengan pengaman yang bisa diubah di panel "Batas lot dan rencana beli": hanya tingkat Tinggi/Sedang (Rendah = di uji tanpa keunggulan), harus punya lot >= 1, maks 5 posisi,
-maks 2 nama per sektor, total "rugi bila semua stop kena" <= 5% Total Equity, total nilai posisi <= Total Equity (tanpa utang). Nama yang membuat batas terlewati dilewati
-dan nama berikutnya yang lebih kecil masih bisa masuk. Semua angka = **pilihan pengaman, bukan hasil uji**. Ringkasan rencana (nilai, rugi bila stop) tampil di atas tabel. Posisi yang
-SUDAH Bro pegang tidak diperhitungkan (tab ini tidak membaca portofolio) - kurangi batas secara manual bila sudah ada posisi terbuka.
-
-**Pencatatan harian otomatis (2026-12-07).** Workflow `.github/workflows/peluang_log.yml` menjalankan `peluang_log_harian.py` tiap hari kerja 17:30 WIB (10:30 UTC), SETELAH
-bursa tutup supaya bar harian lengkap (auto_run.py sore masih memakai bar yang belum selesai). Ia mencatat sinyal Peluang (semua tingkat) dan Kandidat lama (top 10 seperti yang
-dibuka auto_run.py, kosong bila IHSG tidak Bullish kecuali Mode Pemulihan) ke worksheet BARU `LOG_PELUANG` di Google Sheet yang sama (secrets `GOOGLE_SHEET_ID`, klien yang sama dengan jurnal
-lama; worksheet dibuat otomatis, header termasuk). Tidak membuka posisi dan tidak menyentuh worksheet POSISI. Idempoten: kunci (Tanggal Sinyal, Sistem, Kode, Setup) tidak ditulis dua kali,
-jadi aman dijalankan ulang atau pada hari libur bursa. Di tab Peluang > "Uji bersamaan", tombol *Muat & evaluasi log otomatis* membaca sheet itu dan menampilkan perbandingan dua sistem;
-unggah CSV tetap tersedia sebagai cadangan. Butuh akun layanan Google berhak *editor* pada spreadsheet (untuk membuat worksheet) dan secret `STREAMLIT_SECRETS_TOML` yang sama dengan auto_backtest.yml.
-Tombol *Run workflow* di tab Actions bisa dipakai untuk uji sekali jalan. Kegagalan workflow ini tidak memengaruhi auto_backtest.yml.
-
-**Reviu 2026-12-07.** Dua kekeliruan ditemukan dan diperbaiki: (1) Stop Awal bisa jatuh di harga yang bukan kelipatan tick BEI (mis. Rp1.544; tick 500-2.000 = Rp5) sehingga tidak bisa
-dipesan - kini dibulatkan KE ATAS ke tick sah (`bulatkan_tick_atas`, selisih paling banyak satu tick, batas risiko 12% tetap terjaga); (2) saham yang bar terakhirnya > 5 hari kalender lebih tua dari
-bar terbaru pasar (suspensi/tidak aktif) tidak lagi menghasilkan sinyal basi. Diperiksa dan terbukti benar: evaluasi log dengan data harga Yahoo nyata (indeks tanpa zona waktu), kunci `Saham` Kandidat lama = kunci
-`price_data`. Belum terbukti: penulisan ke Google Sheets sungguhan (diuji dengan worksheet palsu). Catatan: log otomatis memuat Kandidat lama top 10 (seperti auto_run.py) sedangkan unduhan manual dari tab
-memuat sebanyak "jumlah kandidat tampil" di sidebar (bawaan 20).
-
-**Pantauan pasar (2026-12-07).** Di bawah daftar kandidat ada bagian "Pantauan pasar" yang meniru preset Stockbit: **Top Gainer, Top Value, Top Volume** (20 teratas, hari bursa terbaru;
-`peluang.pantauan_pasar`). Itu peringkat kejadian hari ini, BUKAN kandidat beli dan tidak masuk log/jurnal. Tiap nama diberi label dari uji historis (2014-2026, beli di buka besok setelah naik >=10%,
-volume >=2x, tutup dekat puncak, bersih biaya dan selip): **Sepi** (nilai transaksi rata-rata < Rp5 miliar: Rp1-5 miliar rata-rata -2,7% dalam 5 hari, jangan dibeli), **Rebound dalam** (>=40% di bawah puncak 52 minggu
-sebelum naik: -1,9%, selang 95% -3,6..-0,1), **Dekat puncak** (<20% di bawah puncak: +2,3%, selang +0,4..+4,5, tetapi hanya satu dari banyak kelompok yang diuji) dan **Campuran** (tanpa bukti).
-Alasan dibuat: saham seperti UVCR/RMKO/BOBA naik tinggi dan ada di Top Gainer, tetapi tidak di kandidat kita. Dari uji 7 Des 2026: sebagian besar pemenang 1-3 bulan adalah saham sepi (< Rp1 miliar/hari), yang
-likuid banyak berupa rebound dalam dari dasar pasar (IHSG terendah 3 Nov), dan kondisi awal 30 pemenang likuid hampir sama dengan saham lain (jarak puncak median -20% vs -21%), jadi pemenang tidak bisa dikenali dari bentuk grafik di awal.
-Breakout setelah terjadi pada semua saham rata-rata -0,3% (21 hari) dan -1,7% (63 hari); angka +4% sampai +14% pada pemenang hanyalah hasil memilih pemenang setelah kejadian. Peluang menandai pemenang likuid rata-rata di
-hari ke-11 dari 21, sehingga hanya menangkap sekitar seperlima gerakan; itu harga dari aturan pivot >= 3 hari dan naik 20-60% dari dasar. Keterbatasan: data lama condong ke saham yang masih tercatat; bila dibuka
-saat jam bursa, volume dan nilai hari ini belum final.
-
-Tes: 71 test (`tests/test_peluang.py` 42 + `tests/test_peluang_lengkap.py` 16 + `tests/test_pantauan.py` 13, tanpa jaringan, worksheet dipalsukan); seluruh suite 433 lolos.
-
+Temuan uji yang tetap berlaku: NR7 dan aturan 6 candle tidak bermanfaat; memilih saham dengan stop kecil dulu tidak terbukti; Top Gainer harian hanyalah peringkat kejadian (pemenang 1-3 bulan tidak bisa dikenali dari bentuk grafik di awal; breakout setelah terjadi pada semua saham rata-rata -0,3% per 21 hari dan -1,7% per 63 hari).
 
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 

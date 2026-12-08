@@ -20,7 +20,6 @@ from screener import (DEFAULT_PARAMS, load_ticker_universe, get_price_history_wi
                       status_pivot_low, tanggal_siklus, market_regime_pemulihan, REBOUND_PEMULIHAN_PCT,
                       FAKTOR_UKURAN_PEMULIHAN, TIPE_SWING_PEMULIHAN, MAKS_POSISI_BARU_PEMULIHAN)
 from scorecard import papan_skor
-import peluang as pel
 from telegram_notify import send_telegram_message, format_watchlist_message
 from datetime import date as _date_cls
 _date_2027 = _date_cls(2027, 1, 1)
@@ -678,7 +677,7 @@ with st.sidebar:
     # filesystem saat runtime) supaya bisa dipastikan 100% apakah app benar2 menjalankan
     # kode ini atau bukan, tanpa tebak-tebakan lagi lain kali ada laporan serupa - UPDATE
     # string ini setiap kali push signifikan.
-    st.caption("🔖 Versi kode: 2026-12-04-peluang-baca-uji-bersama")
+    st.caption("🔖 Versi kode: 2026-12-08-peluang-dihapus")
     session = get_market_session()
     st.markdown(f"""<div style="background:{session['color']};border-radius:10px;padding:12px;margin-bottom:12px;text-align:center;border:1px solid rgba(255,255,255,0.1);"><div style="font-size:11px;color:rgba(255,255,255,0.7);">MARKET SESSION</div><div style="font-size:16px;font-weight:700;color:#fff;margin:4px 0;">{session['session']}</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">{session['desc']}</div></div>""", unsafe_allow_html=True)
     if session['next_open'] and session['countdown'] > 0:
@@ -1060,8 +1059,8 @@ with exp_col2:
 # placeholder palsu spt BrokerAPI - beda kasus) siapa tahu berguna lagi nanti; data yang
 # SUDAH terlanjur tersimpan di Google Sheets TIDAK dihapus (bukan kewenangan/akses sesi
 # ini - hapus manual sendiri di sheet-nya kalau mau).
-t_kandidat, t_peluang, t_sederhana, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_options, t_tutorial = st.tabs([
-    "🏆 Kandidat", "🎯 Peluang", "🔬 Screener Sederhana", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
+t_kandidat, t_sederhana, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_sentiment, t_ml, t_options, t_tutorial = st.tabs([
+    "🏆 Kandidat", "🔬 Screener Sederhana", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
     "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📰 Sentiment", "🤖 ML Signal", "📉 Options", "📚 Tutorial"
 ])
 # Tab "Open=Low" & "Gap Up/Down" SETARA dgn "Kandidat" (bukan sub-menu tersembunyi di
@@ -1338,224 +1337,6 @@ with t_kandidat:
     chart_kode = st.selectbox("Pilih saham untuk melihat chart:", options=["-- Pilih Saham --"] + (show["Kode"].drop_duplicates().tolist() if not picks.empty else []), key="chart_selector")
     if chart_kode and chart_kode != "-- Pilih Saham --":
         embed_tradingview_chart(chart_kode, height=500)
-
-# ============================================================================
-# TAB: PELUANG (2026-12-04) - kandidat "mau naik" (breakout ATAU belum) + status IHSG tiga keadaan + forward test mandiri.
-# User: layar lama (breakout hari itu + RR dari lebar channel) hanya menandai ~1,5 saham/hari & ~2% saham yang kemudian naik
-# besar; yang lolos sudah terbang (median +73%/20 hari). User juga menilai peluang justru muncul saat IHSG mulai rebound.
-# Logika & bukti di peluang.py (teruji, README > "Tab Peluang"). Tab ini MURNI TAMPILAN + log: TIDAK membuka posisi otomatis dan
-# TIDAK menyentuh jurnal Google Sheets (jurnal lama berbasis TP/SL tetap, sedangkan aturan keluar tab ini trailing tanpa target).
-# ============================================================================
-@st.cache_data(ttl=300, show_spinner=False)
-def _peluang_hitung(_price_data, _ihsg_df, kunci: str, nama_sektor: dict, total_equity, risk_pct: float, sertakan_awal: bool,
-                    maks_posisi_pct: float, maks_likuid_pct: float):
-    # `kunci` (jumlah saham + tanggal bar terakhir) yang menentukan cache; _price_data/_ihsg_df tidak di-hash (besar).
-    return pel.cari_kandidat(_price_data, _ihsg_df, nama_sektor=nama_sektor, total_equity=total_equity, risk_pct=risk_pct,
-                             sertakan_awal=sertakan_awal, maks_posisi_pct=maks_posisi_pct, maks_likuid_pct=maks_likuid_pct)
-
-
-@st.cache_data(ttl=300, show_spinner=False)
-def _pantauan_hitung(_price_data, kunci: str, kode_peluang: tuple, nama_sektor: dict):
-    # Peringkat Top Gainer/Value/Volume hari bursa terbaru + label dari uji historis (peluang.pantauan_pasar). Cache seperti _peluang_hitung.
-    return pel.pantauan_pasar(_price_data, kode_peluang=kode_peluang, nama_sektor=nama_sektor, top_n=20)
-
-
-with t_peluang:
-    st.markdown("### 🎯 Peluang: saham yang 'mau naik' (sudah breakout atau belum)")
-    st.caption("Mencari saham yang **mulai naik**, baik yang **sudah menembus puncak 20 hari (breakout)** maupun yang **baru naik dari dasar dan belum breakout**. "
-               "Setiap nama diberi tingkat keyakinan dari **hasil uji historis**, bukan perasaan. Hasil uji historis, **bukan saran investasi**.")
-    _ihsg_pel = fetch_ihsg_history(period="2y")
-    _tgl_pel = max((df.index[-1] for df in price_data.values() if df is not None and not df.empty), default=None)
-    pc1, pc2 = st.columns([2, 3])
-    _awal_pel = pc2.checkbox("Tampilkan juga 'Pivot awal (pantau)' - baru naik 5-20% dari pivot (di uji MERUGI, hanya untuk dipantau)", value=False, key="pel_awal")
-    _sektor_map = dict(zip(universe["Kode"], universe["Sektor"]))
-    with st.expander("⚙️ Batas lot dan rencana beli (pengaman)"):
-        st.caption("Lot dihitung dari risiko (Total Equity x Risiko per Trade / jarak ke stop), lalu **dipotong** oleh dua batas pertama supaya satu posisi tidak terlalu besar "
-                   "terhadap modal dan tidak lebih besar dari yang bisa dijual tanpa menggeser harga. Tiga batas berikutnya menentukan **nama mana yang masuk rencana beli** "
-                   "(kolom *Urutan Beli*). Semua angka bawaan adalah pilihan pengaman, **bukan hasil uji**; ubah sesuai kebutuhan.")
-        bl1, bl2 = st.columns(2)
-        _mx_posisi = bl1.number_input("Maks nilai satu posisi (% Total Equity)", min_value=1.0, max_value=100.0, value=float(pel.MAKS_POSISI_PCT), step=1.0, key="pel_mx_posisi")
-        _mx_likuid = bl2.number_input("Maks nilai satu posisi (% nilai transaksi harian saham itu)", min_value=0.1, max_value=20.0, value=float(pel.MAKS_LIKUID_PCT), step=0.5, key="pel_mx_likuid")
-        bl3, bl4, bl5 = st.columns(3)
-        _mx_n = bl3.number_input("Maks jumlah posisi dalam rencana", min_value=1, max_value=30, value=int(pel.MAKS_POSISI_RENCANA), step=1, key="pel_mx_n")
-        _mx_rt = bl4.number_input("Maks total rugi bila semua stop kena (% Total Equity)", min_value=0.5, max_value=50.0, value=float(pel.MAKS_RISIKO_TOTAL_PCT), step=0.5, key="pel_mx_rt")
-        _mx_sek = bl5.number_input("Maks nama per sektor", min_value=1, max_value=10, value=int(pel.MAKS_PER_SEKTOR), step=1, key="pel_mx_sek")
-    st_ih, tabel_pel = _peluang_hitung(price_data, _ihsg_pel, f"{len(price_data)}|{_tgl_pel}", _sektor_map,
-                                       total_equity_now, float(risk_pct_per_trade), bool(_awal_pel), float(_mx_posisi), float(_mx_likuid))
-    tabel_pel = pel.pilih_portofolio(tabel_pel, total_equity_now, int(_mx_n), float(_mx_rt), int(_mx_sek))
-    _ke = st_ih["keadaan"]
-    _label = {"BULL": "📈 BULL", "REBOUND": "🌱 REBOUND", "BEAR": "📉 BEAR (masih turun/datar)", "TANPA DATA": "⚠️ TANPA DATA"}[_ke]
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Keadaan IHSG", _label)
-    if st_ih["close"] is not None:
-        m2.metric("IHSG vs MA200", f"{st_ih['close']:,.0f}", f"{(st_ih['close'] / st_ih['ma200'] - 1) * 100:+.1f}% dari MA200")
-        m3.metric("Pivot low 40 hari", f"{st_ih['pivot']:,.0f}", f"{st_ih['naik_dari_pivot_pct']:+.1f}% · {st_ih['hari_sejak_pivot']} hari lalu")
-        m4.metric("Jarak dari puncak 52 minggu", f"{st_ih['dd_puncak_pct']:.1f}%")
-    {"BULL": st.success, "REBOUND": st.info, "BEAR": st.error, "TANPA DATA": st.warning}[_ke](st_ih["catatan"])
-
-    with st.container(border=True):
-        st.markdown("**Seberapa layak dipercaya? (jawaban jujur)**")
-        st.markdown(
-            "- **Dari mana angkanya:** aturan ini diuji ke belakang pada 891 saham IDX likuid dari 2014 sampai 2026, sudah memperhitungkan biaya jual-beli.\n"
-            "- **Hasil terbaik di pengujian:** rata-rata untung sekitar 0,2 sampai 0,3 kali jumlah yang dipertaruhkan per transaksi. Itu kecil. Hanya kelompok *Momentum terkuat* saat IHSG bagus yang cukup meyakinkan; kelompok lain tidak bisa dibedakan dari untung-untungan.\n"
-            "- **Yang harus siap diterima:** dari 10 transaksi, hanya sekitar 2-3 yang untung. Untungnya datang dari sedikit transaksi yang naik besar, dan rugi 5-8 kali berturut-turut itu wajar. Tahun 2026 sulit untuk semua cara yang diuji.\n"
-            "- **Bukti nyata (live):** *belum ada*. Karena itu tab ini diuji berdampingan dengan Kandidat lama (lihat 🧪 Uji bersamaan di bawah). Anggap ini alat bantu memilih yang masih diuji, bukan tanda pasti naik.")
-
-    # Log gabungan dua sistem untuk uji bersamaan: Peluang (semua tingkat keyakinan, tanpa filter tampilan) + Kandidat lama (daftar yang
-    # memang tampil di tab Kandidat; kosong bila IHSG Bearish dan Mode Pemulihan mati).
-    _log_pel = pel.buat_log(tabel_pel, st_ih)
-    _log_lama = pel.buat_log_kandidat_lama(cands_swing_all if market_ok else cands_swing_all.iloc[0:0], st_ih, price_data)
-    _log_gab = pd.concat([_log_pel, _log_lama], ignore_index=True)
-
-    if tabel_pel.empty:
-        st.info("Tidak ada kandidat yang memenuhi syarat hari ini. Itu jawaban yang sah: lebih baik kosong daripada memaksa nama.")
-    else:
-        _tingkat = st.multiselect("Tingkat keyakinan", ["Tinggi", "Sedang", "Rendah"], default=["Tinggi", "Sedang", "Rendah"], key="pel_tingkat")
-        _t = (tabel_pel[tabel_pel["Keyakinan"].isin(_tingkat)] if _tingkat else tabel_pel).reset_index(drop=True)
-        _lengkap = st.checkbox("Tampilkan semua kolom teknis", value=False, key="pel_lengkap")
-        if _lengkap:
-            _kolom = [k for k in ["Urutan Beli", "Kode", "Sektor", "Setup", "Breakout?", "Keyakinan", "Harga", "Stop Awal", "Risiko %", "Risiko Lebar",
-                                  "Trailing (low 10 hari)", "Lot", "Lot Dibatasi Oleh", "Nilai Posisi (Rp)", "Rugi bila Stop (Rp)", "Naik dari Pivot %", "Umur Pivot (hari)", "Pivot Low", "Momentum 60h %",
-                                  "Peringkat Momentum", "RS vs IHSG 60h %", "Volume x", "ATR %", "Nilai Transaksi (Rp M)", "Top-5 Momentum", "Bukti"]
-                      if k in _t.columns]
-            _tampil = _t[_kolom]
-        else:
-            _tampil = pd.DataFrame({
-                "Urutan Beli": _t["Urutan Beli"], "Kode": _t["Kode"], "Status": [pel.status_ringkas(r) for _, r in _t.iterrows()], "Harga": _t["Harga"],
-                "Stop": _t["Stop Awal"], "Rugi bila kena stop %": _t["Risiko %"], "Keyakinan": _t["Keyakinan"]})
-        st.caption(f"{len(_t)} kandidat · data sampai {_tgl_pel.date() if _tgl_pel is not None else '-'} · urut: keyakinan lalu momentum 60 hari · "
-                   "klik satu baris untuk penjelasan dan chart")
-        _ev = st.dataframe(_tampil, use_container_width=True, hide_index=True, height=min(520, 60 + 36 * len(_tampil)), on_select="rerun",
-                           selection_mode="single-row", key="pel_tabel")
-        _baris = _ev.selection.rows[0] if _ev and hasattr(_ev, "selection") and _ev.selection.rows else 0
-        if len(_t):
-            _r = _t.iloc[min(_baris, len(_t) - 1)]
-            _p = pel.penjelasan_kandidat(_r, _ke)
-            with st.container(border=True):
-                st.markdown(f"**{_r['Kode']}** · {pel.status_ringkas(_r)} · keyakinan **{_r['Keyakinan']}**")
-                st.markdown(f"**Kenapa muncul:** {_p['kenapa']}")
-                st.markdown(f"**Rencana (sesuai yang diuji):** {_p['rencana']}")
-                if _p.get("contoh"):   # .get: tahan bila modul peluang di memori server masih versi lama (belum di-reboot setelah deploy)
-                    with st.expander("🧮 Contoh: bagaimana batas rugi bergerak (pengandaian pakai angka saham ini)"):
-                        st.markdown(_p["contoh"])
-                if _r.get("Lot") is not None and pd.notna(_r.get("Lot")):
-                    _ket = {"Risiko": "dihitung dari Risiko per Trade dibagi jarak ke stop", "Modal": f"dipotong batas {_mx_posisi:.0f}% Total Equity per posisi",
-                            "Likuiditas": f"dipotong batas {_mx_likuid:.1f}% nilai transaksi harian saham ini"}.get(_r.get("Lot Dibatasi Oleh"), "")
-                    st.markdown(f"**Jumlah:** {int(_r['Lot'])} lot ({_ket}). Nilai posisi Rp{float(_r['Nilai Posisi (Rp)']):,.0f}; "
-                                f"bila stop kena, rugi sekitar Rp{float(_r['Rugi bila Stop (Rp)']):,.0f} ditambah biaya.")
-                elif total_equity_now:
-                    st.markdown(f"**Jumlah:** kurang dari 1 lot setelah dibatasi ({_r.get('Lot Dibatasi Oleh') or 'risiko'}) - tidak dibeli dengan aturan ini.")
-                else:
-                    st.markdown("**Jumlah:** isi Total Equity di tab Equity > Catat Snapshot agar lot terhitung.")
-                st.markdown("**Hati-hati:**\n" + "\n".join(f"- {x}" for x in _p["hati_hati"]))
-                st.caption(f"Bukti uji untuk kombinasi ini: {_p['bukti']}")
-            with st.expander("📈 Chart TradingView"):
-                embed_tradingview_chart(_r["Kode"], height=420)
-        _rp = pel.ringkas_portofolio(tabel_pel, total_equity_now)
-        if _rp:
-            st.success(f"**Rencana beli:** {_rp['n']} nama ({', '.join(_rp['kode'])}) · nilai total Rp{_rp['nilai']:,.0f} ({_rp['nilai_pct']:.0f}% Total Equity) · "
-                       f"bila semua stop kena, rugi sekitar Rp{_rp['rugi']:,.0f} ({_rp['rugi_pct']:.1f}% Total Equity) ditambah biaya. "
-                       "Nama lain di daftar BUKAN rencana: tidak dibeli.")
-        elif total_equity_now:
-            st.info("Tidak ada nama yang memenuhi syarat rencana beli (hanya tingkat Tinggi/Sedang, punya lot, dalam batas posisi, sektor, dan total risiko).")
-        else:
-            st.info("Isi Total Equity di tab Equity > Catat Snapshot agar lot dan rencana beli terhitung. Tanpa itu, daftar ini hanya kandidat.")
-        st.caption("Aturan keluar yang diuji: masuk di **harga buka hari bursa berikutnya** (jangan mengejar bila buka melonjak jauh); stop naik mengikuti harga "
-                   "terendah 10 hari dan tidak pernah turun; tanpa target tetap; paling lama 90 hari. ⚠️ di tabel lengkap = jarak stop > 12%.")
-        st.download_button("⬇️ Download Excel (tabel)", to_excel_bytes(_tampil, "Peluang"),
-                           file_name=f"peluang_{datetime.now().strftime('%Y%m%d')}.xlsx", mime=XLSX_MIME, key="pel_dl_xlsx")
-
-    with st.expander("📡 Pantauan pasar: Top Gainer, Top Value, Top Volume (seperti di Stockbit)", expanded=False):
-        st.markdown("Daftar ini **hanya peringkat kejadian hari ini**, sama seperti preset Stockbit: saham yang sudah naik pasti ada di sini, apa pun sebabnya. "
-                    "Ini **bukan kandidat beli**. Setiap nama diberi label dari hasil uji historis supaya kelihatan mana yang realistis dan mana yang tidak. "
-                    "Hasil uji historis, **bukan saran investasi**. Bila dibuka saat jam bursa, angka hari ini belum final (volume dan nilai transaksi masih berjalan), "
-                    "jadi daftar paling berguna dibaca setelah pasar tutup.")
-        if not hasattr(pel, "pantauan_pasar"):
-            st.warning("Modul belum dimuat ulang di server. Buka Manage app > Reboot app.")
-        else:
-            _kode_pel = tuple(sorted(tabel_pel["Kode"])) if not tabel_pel.empty else ()
-            _pan = _pantauan_hitung(price_data, f"{len(price_data)}|{_tgl_pel}", _kode_pel, _sektor_map)
-            _pil = st.radio("Daftar", list(pel.DAFTAR_PANTAUAN), horizontal=True, key="pan_daftar")
-            _tp = _pan[_pil]
-            if _tp.empty:
-                st.info("Tidak ada data peringkat hari ini.")
-            else:
-                _hit = _tp["Label"].value_counts()
-                st.caption(f"Data sampai {_tgl_pel.date() if _tgl_pel is not None else '-'} · {len(_tp)} teratas · " +
-                           " · ".join(f"{k}: {int(_hit.get(k, 0))}" for k in [pel.LABEL_PUNCAK, pel.LABEL_REBOUND, pel.LABEL_SEPI, pel.LABEL_CAMPUR]))
-                _kol = [k for k in ["Kode", "Sektor", "Harga", "Naik %", "Volume x", "Nilai Hari Ini (Rp M)", "Nilai Rata-rata 20h (Rp M)",
-                                    "Jarak Puncak Sebelum Naik %", "Label", "Arah Bukti", "Kandidat Peluang"] if k in _tp.columns]
-                st.dataframe(_tp[_kol], use_container_width=True, hide_index=True, height=min(760, 60 + 36 * len(_tp)))
-            with st.expander("Arti label dan buktinya"):
-                for _lab in [pel.LABEL_PUNCAK, pel.LABEL_REBOUND, pel.LABEL_SEPI, pel.LABEL_CAMPUR]:
-                    _arah, _uraian = pel.BUKTI_PANTAUAN[_lab]
-                    st.markdown(f"- **{_lab}** ({_arah}): {_uraian}")
-                st.caption("Uji: beli di harga buka hari bursa berikutnya setelah saham naik >=10% dengan volume >=2x rata-rata dan tutup dekat puncak hari itu, "
-                           "data 2014-2026, sudah dipotong biaya dan selip. Label berlaku paling dekat untuk saham yang naik >=10% di Top Gainer; "
-                           "di Top Value dan Top Volume label hanya menunjukkan kondisi saham, bukan hasil uji langsung. Hasil per transaksi sangat lebar "
-                           "dan data lama condong ke saham yang masih tercatat.")
-
-    with st.expander("🧪 Uji bersamaan: Peluang vs Kandidat lama (bukti live)", expanded=False):
-        st.markdown("**Cara jalan:** bila log otomatis aktif (lihat bawah), tidak ada yang perlu dilakukan harian. Unduhan manual ini hanya cadangan: setelah pasar tutup, unduh log dan simpan di satu folder. Log memuat daftar **Peluang** dan "
-                    "**Kandidat lama** hari itu. Setelah beberapa minggu, unggah semua log sekaligus: tiap sinyal disimulasikan dengan **aturan keluar yang sama** "
-                    "(masuk buka berikutnya, stop awal, stop naik mengikuti low 10 hari, maks 90 hari, biaya 0,4% + selip 0,25%/sisi), jadi perbandingannya adil. "
-                    "Kandidat lama memakai Stop Loss miliknya sebagai stop awal; target-nya diabaikan di sini (jurnal lamanya tetap menilai dengan target).")
-        st.download_button(f"⬇️ Unduh log hari ini ({len(_log_pel)} Peluang + {len(_log_lama)} Kandidat lama)", _log_gab.to_csv(index=False).encode("utf-8"),
-                           file_name=f"uji_bersama_{datetime.now().strftime('%Y%m%d')}.csv", mime="text/csv", key="pel_dl_log", disabled=_log_gab.empty)
-        if _log_lama.empty:
-            st.caption("Kandidat lama hari ini kosong" + (" (IHSG Bearish, filter pasar aktif)." if not market_ok else "."))
-        st.markdown("**Kapan boleh menyimpulkan:** minimal **100 trade tutup per sistem** dan minimal 3 bulan. Sistem baru dianggap lebih baik hanya jika rata-rata R-nya lebih tinggi "
-                    "**dan** selang kepercayaannya tidak mencakup nol; sebelum itu, hasilnya cuma gambaran awal. Bila Peluang tidak lebih baik dari Kandidat lama, "
-                    "jangan dipertahankan hanya karena lebih banyak nama.")
-        def _tampil_evaluasi(_gab):
-            _kurang = [k for k in pel.KOLOM_LOG_WAJIB if k not in _gab.columns]
-            if _kurang:
-                st.error(f"Kolom log kurang: {', '.join(_kurang)}")
-                return
-            if "Sistem" not in _gab.columns:
-                _gab = _gab.assign(Sistem=pel.SISTEM_PELUANG)
-            _gab = _gab.drop_duplicates(subset=["Tanggal Sinyal", "Sistem", "Kode", "Setup"])
-            _det, _ring = pel.evaluasi_log(_gab, price_data)
-            st.caption(f"{len(_gab)} sinyal dari {_gab['Tanggal Sinyal'].nunique()} hari ({_gab['Tanggal Sinyal'].min()} s.d. {_gab['Tanggal Sinyal'].max()})")
-            st.markdown("**Perbandingan per sistem**")
-            st.dataframe(pel.bandingkan_sistem(_det), use_container_width=True, hide_index=True)
-            st.markdown("**Per setup dan keadaan IHSG**")
-            st.dataframe(_ring, use_container_width=True, hide_index=True)
-            with st.expander("Rincian per sinyal"):
-                st.dataframe(_det, use_container_width=True, hide_index=True)
-            st.caption("Hanya saham yang ikut ter-scan dan punya data harga 1 tahun terakhir yang bisa dievaluasi. **<30 trade tutup per kelompok = jangan disimpulkan.**")
-
-        import gsheet_journal as _gjp
-        if _gjp.is_configured():
-            st.markdown("**Log otomatis:** GitHub Actions mencatat sinyal tiap hari bursa pukul 17:30 WIB ke worksheet `LOG_PELUANG` (workflow *Log Harian Peluang*).")
-            if st.button("📥 Muat & evaluasi log otomatis dari Google Sheets", key="pel_muat_otomatis"):
-                try:
-                    import peluang_gsheet as _pg
-                    _lg = _pg.muat_log()
-                    if _lg.empty:
-                        st.info("Worksheet LOG_PELUANG masih kosong atau belum ada. Jalankan workflow *Log Harian Peluang* (tab Actions di GitHub) atau tunggu jadwal berikutnya.")
-                    else:
-                        _tampil_evaluasi(_lg)
-                except Exception as e:
-                    st.error(f"Log otomatis tidak dapat dimuat: {e}")
-        _up = st.file_uploader("Atau unggah satu atau beberapa log CSV (log lama tanpa kolom Sistem dianggap Peluang)", type="csv", accept_multiple_files=True, key="pel_upload")
-        if _up:
-            try:
-                _tampil_evaluasi(pd.concat([pd.read_csv(f) for f in _up], ignore_index=True))
-            except Exception as e:
-                st.error(f"Log tidak dapat dibaca: {e}")
-
-    with st.expander("📚 Dasar bukti & keterbatasan"):
-        _b = pd.DataFrame([{"Keadaan IHSG": k[0], "Setup": k[1], "Keyakinan": v[0], "Bukti uji historis": v[1]} for k, v in pel.BUKTI.items()]
-                          + [{"Keadaan IHSG": "semua", "Setup": pel.TIPE_AWAL, "Keyakinan": pel.BUKTI_AWAL[0], "Bukti uji historis": pel.BUKTI_AWAL[1]}])
-        st.dataframe(_b, use_container_width=True, hide_index=True)
-        st.markdown("- **Keadaan IHSG:** BULL = di atas MA200; REBOUND = di bawah MA200 tetapi pivot low 40 hari terbentuk 3-30 hari lalu, naik >=5% darinya dan di atas MA20; "
-                    "BEAR = lainnya. Aturan: bila IHSG menutup di bawah pivot low-nya, rebound gagal - hentikan entri baru.\n"
-                    "- **Hanya ~10 episode rebound** sejak 2014; selang kepercayaan di atas mengacak per bulan sehingga masih terlalu optimis untuk data yang berkelompok.\n"
-                    "- **Survivorship bias** (daftar ticker = yang masih tercatat), **ARA/ARB, antrean order, tick size belum dimodelkan**; selip saham tipis tidak realistis, "
-                    "makanya saham dengan nilai transaksi < Rp5 M/hari dibuang.\n"
-                    "- **2026 sulit untuk semua cara** (hampir semua bulan negatif); keunggulan sangat tidak merata antar tahun.\n"
-                    "- **Pivot awal** (naik 5-20% dari pivot) di uji merugi: masuk terlalu dini bukan keunggulan.")
 
 # ============================================================================
 # TAB: SCREENER SEDERHANA (pembanding) - user: "apakah perlu buat screener pembanding.
