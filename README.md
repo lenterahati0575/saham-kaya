@@ -4122,6 +4122,18 @@ Tab "📰 Sentiment" (agregasi sentimen berita pasar modal Indonesia dari RSS CN
 **Yang tetap:** tab Kandidat dan tab lain. Secret `NEWSAPI_KEY` bila pernah diisi di Streamlit Cloud tidak lagi dipakai dan boleh dihapus.
 **Memulihkan:** kode lengkap ada di riwayat git, commit `8bcaf12` (versi terakhir sebelum penghapusan ini).
 Tes: seluruh suite 285 lolos.
+## Mode Pemulihan DIHAPUS (2026-12-08)
+
+Fitur "🧪 Mode Pemulihan (uji coba)" (Kandidat Swing tetap ditampilkan/dibuka saat IHSG di bawah MA50 tetapi sudah rebound >= 8% dari dasar 20 hari, dengan ukuran posisi dipotong 50%) **dihapus atas permintaan user pada 8 Des 2026**.
+
+**Yang dihapus:** checkbox di sidebar, kotak info "IHSG dalam fase PEMULIHAN" dan peringatan di tab Kandidat, logika `market_ok`/risiko yang bergantung pada mode itu, baris "Kandidat Mode Pemulihan (SWING-PEMULIHAN)" di Papan Skor,
+`market_regime_pemulihan()` dan konstanta `REBOUND_PEMULIHAN_PCT`, `FAKTOR_UKURAN_PEMULIHAN`, `MAKS_POSISI_BARU_PEMULIHAN`, `TIPE_SWING_PEMULIHAN` di `screener.py`, serta blok "MODE PEMULIHAN" dan baris Telegram-nya di `auto_run.py`
+(sebelumnya `MODE_PEMULIHAN_AKTIF = True`, jadi pekerjaan terjadwal ikut membuka posisi jurnal uji coba saat IHSG fase pemulihan; itu kini berhenti). Tes `TestMarketRegimePemulihan` ikut dihapus.
+**Perilaku Kandidat standar tidak berubah:** dengan mode mati (bawaan), `require_bullish_regime=filter_market` dan risiko per trade penuh, sama seperti sebelumnya.
+**Yang tetap:** label regime "PEMULIHAN" di Papan Skor (`scorecard.py`), yang dihitung sendiri dari data IHSG untuk mengelompokkan hasil trade menurut kondisi saat entry; itu bukan mode beli. Posisi bertipe `SWING-PEMULIHAN` yang sudah ada di jurnal Google Sheet tetap
+dikelola `auto_close_positions()` (berlaku untuk semua posisi OPEN, force-sell 15 hari untuk tipe yang tidak dikenal), tetapi tidak lagi punya baris sendiri di Papan Skor. Bagian README lama tentang Mode Pemulihan dibiarkan sebagai catatan riset.
+**Memulihkan:** kode lengkap ada di riwayat git, commit `f367845` (versi terakhir sebelum penghapusan ini).
+Tes: seluruh suite 282 lolos.
 ## Jalankan di Laptop Sendiri (opsional, sebelum deploy)
 
 ```bash

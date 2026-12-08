@@ -15,8 +15,7 @@ from screener import (DEFAULT_PARAMS, load_ticker_universe, get_price_history_wi
                       detect_open_ihsg_gaps, ihsg_gap_fill_stats, fetch_fundamental_snapshot,
                       build_rebound_berkualitas, arb_limit_pct, tambah_fundamental_arb,
                       keadaan_ihsg_crash, rencana_crash, build_crash_blue_chips, build_saham_tahan_banting,
-                      status_pivot_low, tanggal_siklus, market_regime_pemulihan, REBOUND_PEMULIHAN_PCT,
-                      FAKTOR_UKURAN_PEMULIHAN, TIPE_SWING_PEMULIHAN, MAKS_POSISI_BARU_PEMULIHAN)
+                      status_pivot_low, tanggal_siklus)
 from scorecard import papan_skor
 from telegram_notify import send_telegram_message, format_watchlist_message
 from datetime import date as _date_cls
@@ -444,7 +443,6 @@ st.caption("Data live Yahoo Finance · Gate likuiditas + Donchian 20D Breakout �
 universe = load_ticker_universe()
 ihsg_hist = fetch_ihsg_history()
 regime = market_regime(ihsg_hist)
-regime_ext = market_regime_pemulihan(ihsg_hist)   # BEARISH dipecah: PEMULIHAN = rebound >= 8% dari dasar 20 hari (uji coba)
 
 with st.sidebar:
     st.header("⚙️ Parameter Filter")
@@ -521,12 +519,6 @@ with st.sidebar:
                                  help="Default AKTIF - divalidasi lewat backtest: sistem breakout Swing ini "
                                       "net rugi di pasar sideways/bearish, net profit konsisten kalau cuma "
                                       "aktif saat IHSG di atas MA50.")
-    mode_pemulihan = st.checkbox("🧪 Mode Pemulihan (uji coba)", value=False,
-                                  help=f"Hanya berlaku saat IHSG di bawah MA50 TAPI sudah rebound >= {REBOUND_PEMULIHAN_PCT:.0f}% dari "
-                                       f"close terendah 20 hari. Kandidat Swing tetap ditampilkan (filter 52-minggu, RR, close solid, "
-                                       f"likuiditas tetap berlaku) dgn ukuran posisi dipotong {int((1 - FAKTOR_UKURAN_PEMULIHAN) * 100)}%. "
-                                       "BELUM ada bukti historis cukup (cuma 7 sinyal sejenis dlm 10 th) - ini uji coba; hasil live "
-                                       "dinilai terpisah di Papan Skor (tab Performance). Default MATI - keputusan beli tetap di Bro.")
     # Bug nyata dari laporan user: setelah filter Minervini (posisi 52-minggu) diterapkan
     # sbg default aktif, di hari tertentu kandidat yang lolos jadi SANGAT sedikit (4 lolos
     # RR/regime, cuma 1 yang lolos Minervini juga) - meski rata-rata 3 tahun filter ini
@@ -643,12 +635,6 @@ st.caption(f"Terakhir refresh: {datetime.now().strftime('%d %b %Y, %H:%M')} · {
 if regime["status"] == "BEARISH": st.error(f"📉 IHSG BEARISH (Close {regime['close']:,.0f} < MA50 {regime['ma']:,.0f})")
 elif regime["status"] == "BULLISH": st.success(f"📈 IHSG BULLISH (Close {regime['close']:,.0f} > MA50 {regime['ma']:,.0f})")
 elif regime["status"] == "UNKNOWN" and filter_market: st.warning("⚠️ Regime IHSG tidak terhitung (data kurang) - kandidat Swing disembunyikan (safe default, sama seperti BEARISH).")
-if regime_ext["status"] == "PEMULIHAN":
-    st.info(f"🌱 **IHSG dalam fase PEMULIHAN**: masih di bawah MA50 tapi sudah rebound +{regime_ext['rebound_pct']:.1f}% dari close terendah "
-            f"20 hari ({regime_ext['low20']:,.0f}). Kandidat Swing masih disembunyikan oleh filter regime. "
-            + ("**Mode Pemulihan (uji coba) AKTIF** - kandidat ditampilkan dengan ukuran posisi dipotong." if mode_pemulihan else
-               "Centang **🧪 Mode Pemulihan (uji coba)** di sidebar untuk melihat kandidat dgn ukuran posisi dipotong (belum ada bukti historis cukup - lihat Papan Skor di tab Performance)."))
-
 # Index utama (IHSG/LQ45/JII) - IDX30 & SRI-KEHATI tidak dimasukkan krn tidak ada data
 # gratis dari Yahoo Finance utk keduanya (sudah dicoba beberapa simbol, lihat screener.py).
 idx_snapshot = fetch_index_snapshot(ihsg_hist)
@@ -664,8 +650,7 @@ if idx_snapshot:
 # sinyal BUY tanpa Entry/SL/Target, membingungkan. Disamakan jadi 1 kondisi yg SAMA
 # PERSIS dgn build_trade_candidates(): market_ok = TRUE hanya kalau filter dimatikan
 # ATAU status benar2 BULLISH.
-mode_pemulihan_aktif = bool(mode_pemulihan and regime_ext["status"] == "PEMULIHAN")
-market_ok = (not filter_market) or (regime["status"] == "BULLISH") or mode_pemulihan_aktif
+market_ok = (not filter_market) or (regime["status"] == "BULLISH")
 
 # Total Equity terbaru (kalau ada snapshot) - dipakai utk hitung Lot Auto-BUY berbasis risiko
 # (risk_pct_per_trade% dari modal / jarak Entry-SL), bukan lagi angka tetap 10 lot utk semua
@@ -691,9 +676,9 @@ if gj.is_configured():
 # - open_positions_from_candidates() akan tetap ambil cuma sebanyak max_posisi_per_hari
 # TERATAS (sudah diurutkan RR/VCP/Score) dari daftar yang lebih panjang ini.
 cands_swing_all = build_trade_candidates(table, price_data, int(donchian_lb), min_rr_swing, top_n=int(jumlah_kandidat_tampil),
-                                          require_bullish_regime=(filter_market and not mode_pemulihan_aktif), regime_status=regime["status"],
+                                          require_bullish_regime=filter_market, regime_status=regime["status"],
                                           total_equity=total_equity_now,
-                                          risk_pct=risk_pct_per_trade * (FAKTOR_UKURAN_PEMULIHAN if mode_pemulihan_aktif else 1.0),
+                                          risk_pct=risk_pct_per_trade,
                                           require_minervini_position=filter_minervini)
 if total_equity_now is None:
     st.sidebar.caption("💡 Lot Auto-BUY masih default (10 lot/saham) - isi snapshot di tab **Equity > Catat "
@@ -789,12 +774,6 @@ t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kal
 # ============================================================================
 with t_kandidat:
     picks = table[table["Signal"].isin(["STRONG BUY", "BUY"])].copy()
-    if mode_pemulihan_aktif:
-        st.warning(f"🧪 **MODE PEMULIHAN (UJI COBA) AKTIF** - IHSG masih di bawah MA50 ({regime_ext['close']:,.0f} < {regime_ext['ma']:,.0f}) "
-                   f"tapi sudah rebound +{regime_ext['rebound_pct']:.1f}% dari dasar 20 hari. Lot di bawah dihitung dgn risiko "
-                   f"{int(FAKTOR_UKURAN_PEMULIHAN * 100)}% dari biasa. **Belum ada bukti historis cukup** untuk kondisi ini (7 sinyal sejenis "
-                   f"dlm 10 tahun) - masuk bertahap, maks {MAKS_POSISI_BARU_PEMULIHAN} posisi baru/hari, dan cek Papan Skor di tab Performance. "
-                   "Bukan rekomendasi beli.")
     if not market_ok:
         alasan_regime = "IHSG Bearish" if regime["status"] == "BEARISH" else "regime IHSG tidak terhitung"
         st.info(f"🚦 Kandidat BUY disembunyikan sementara karena {alasan_regime}.")
@@ -1536,11 +1515,8 @@ with t_perf:
                         else:
                             st.write("🎯 **Kandidat yang akan dibuka:**")
                             st.dataframe(cands_swing_all[["Saham", "Entry", "Stop Loss", "Target", "RR"]].head(10))
-                            # Mode Pemulihan: Tipe terpisah "SWING-PEMULIHAN" + batas posisi baru/hari lebih kecil, supaya
-                            # Papan Skor menilainya terpisah dari sistem Swing biasa.
                             opened = gj.open_positions_from_candidates(
-                                cands_swing_all, TIPE_SWING_PEMULIHAN if mode_pemulihan_aktif else "SWING",
-                                max_new_per_day=(min(max_posisi_per_hari, MAKS_POSISI_BARU_PEMULIHAN) if mode_pemulihan_aktif else max_posisi_per_hari))
+                                cands_swing_all, "SWING", max_new_per_day=max_posisi_per_hari)
                             if opened:
                                 st.success(f"✅ Berhasil dibuka: {', '.join(opened)}")
                                 st.balloons()
@@ -1817,8 +1793,7 @@ with t_perf:
                         d = d[to.notna() & (to.dt.date >= cutoff_tgl)]
                     return d
 
-                _sistem = {"Kandidat Swing (SWING)": _filter_papan(positions_perf[_kolom_tipe == "SWING"], hari_sama=True),
-                           "Kandidat Mode Pemulihan (SWING-PEMULIHAN)": _filter_papan(positions_perf[_kolom_tipe == TIPE_SWING_PEMULIHAN], hari_sama=True)}
+                _sistem = {"Kandidat Swing (SWING)": _filter_papan(positions_perf[_kolom_tipe == "SWING"], hari_sama=True)}
                 _ps = papan_skor(_sistem, _ihsg_sc["Close"] if not _ihsg_sc.empty else pd.Series(dtype=float))
                 _ps_tampil = pd.DataFrame({
                     "Sistem": _ps["Sistem"], "Regime saat Entry": _ps["Regime Entry"], "N Tutup": _ps["N"].fillna(0).astype(int),

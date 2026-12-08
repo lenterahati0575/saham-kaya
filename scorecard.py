@@ -6,7 +6,7 @@ terlalu kecil. Modul murni (tanpa streamlit) supaya teruji.
 
 Definisi regime di tanggal entry (memakai close IHSG SEBELUM hari entry - yg sudah diketahui saat membeli):
   BULLISH   : close > MA50
-  PEMULIHAN : close <= MA50 TAPI close >= 1,08 x close terendah 20 hari  (definisi sama dgn screener.market_regime_pemulihan)
+  PEMULIHAN : close <= MA50 TAPI close >= 1,08 x close terendah 20 hari  (dihitung langsung di modul ini)
   BEARISH   : close <= MA50 dan belum rebound >= 8% dari dasar 20 hari
 """
 import math

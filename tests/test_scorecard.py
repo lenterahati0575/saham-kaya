@@ -1,10 +1,8 @@
-"""Mode Pemulihan (screener.market_regime_pemulihan) + Papan Skor (scorecard.py) - data sintetis, tanpa jaringan."""
+"""Papan Skor (scorecard.py) - data sintetis, tanpa jaringan."""
 import numpy as np
 import pandas as pd
 
 from scorecard import (label_regime_series, papan_skor, regime_saat_entry, ringkas, status_data, tutup_saja, wilson)
-from screener import (FAKTOR_UKURAN_PEMULIHAN, MAKS_POSISI_BARU_PEMULIHAN, REBOUND_PEMULIHAN_PCT, TIPE_SWING_PEMULIHAN,
-                      market_regime_pemulihan)
 
 
 def _ihsg():
@@ -14,28 +12,6 @@ def _ihsg():
     close = np.concatenate([naik, turun, pulih])
     idx = pd.bdate_range("2026-01-05", periods=len(close))
     return pd.Series(close, index=idx)
-
-
-class TestMarketRegimePemulihan:
-    def test_konstanta_uji_coba_terkendali(self):
-        assert REBOUND_PEMULIHAN_PCT == 8.0 and FAKTOR_UKURAN_PEMULIHAN == 0.5 and MAKS_POSISI_BARU_PEMULIHAN == 2
-        assert TIPE_SWING_PEMULIHAN == "SWING-PEMULIHAN"
-
-    def test_bullish_bearish_pemulihan(self):
-        s = _ihsg()
-        df = lambda n: pd.DataFrame({"Close": s.iloc[:n]})
-        assert market_regime_pemulihan(df(60))["status"] == "BULLISH"
-        b = market_regime_pemulihan(df(90))                     # tepat di dasar, rebound 0%
-        assert b["status"] == "BEARISH" and b["rebound_pct"] == 0.0
-        p = market_regime_pemulihan(df(100))                    # 5500 vs dasar 5000 = +10%, masih < MA50
-        assert p["status"] == "PEMULIHAN" and p["rebound_pct"] == 10.0 and p["low20"] == 5000.0 and p["close"] < p["ma"]
-
-    def test_ambang_rebound_dan_data_kurang(self):
-        s = _ihsg()
-        # idx 96 (5350 = +7,0%) belum cukup; idx 97 (5400 = +8,0%) persis ambang -> pemulihan
-        assert market_regime_pemulihan(pd.DataFrame({"Close": s.iloc[:97]}))["status"] == "BEARISH"
-        assert market_regime_pemulihan(pd.DataFrame({"Close": s.iloc[:98]}))["status"] == "PEMULIHAN"
-        assert market_regime_pemulihan(pd.DataFrame({"Close": s.iloc[:20]}))["status"] == "UNKNOWN"
 
 
 class TestScorecard:
