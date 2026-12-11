@@ -1316,3 +1316,24 @@ class TestLevelSinyal:
         lv = level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH")
         assert not bool(lv.iloc[0]["Lolos"]) and "200 hari" in lv.iloc[0]["Status Kandidat"]
         assert build_trade_candidates(table, price_data, 20, 1.5, top_n=10).empty
+
+    def test_saringan_dimatikan_tidak_gagalkan_tapi_alasan_tetap_tertulis(self):
+        price_data, harga = self._data()
+        row = self._row(harga, **{"Minervini Position OK": False, "Pct Below High52w": 44.6})
+        table = pd.DataFrame([row])
+        # saringan 52 minggu AKTIF -> gagal
+        aktif = level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH")
+        assert aktif.iloc[0]["Status Kandidat"].startswith("❌") and "di bawah high 52 minggu" in aktif.iloc[0]["Status Kandidat"]
+        # DIMATIKAN -> lolos (sama dgn build_trade_candidates), tetapi catatan "seharusnya gagal" tertulis
+        mati = level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH", require_minervini_position=False)
+        assert bool(mati.iloc[0]["Lolos"]) and mati.iloc[0]["Status Kandidat"].startswith("✅")
+        assert "seharusnya gagal" in mati.iloc[0]["Status Kandidat"] and "di bawah high 52 minggu" in mati.iloc[0]["Status Kandidat"]
+        assert not build_trade_candidates(table, price_data, 20, 1.5, top_n=10, require_minervini_position=False).empty
+
+    def test_regime_dimatikan_lolos_dengan_catatan_ihsg(self):
+        price_data, harga = self._data()
+        table = pd.DataFrame([self._row(harga)])
+        mati = level_sinyal(table, price_data, 20, 1.5, regime_status="BEARISH", regime_wajib=False)
+        assert bool(mati.iloc[0]["Lolos"]) and "IHSG di bawah MA50/MA200" in mati.iloc[0]["Status Kandidat"]
+        cand = build_trade_candidates(table, price_data, 20, 1.5, top_n=10, require_bullish_regime=False, regime_status="BEARISH")
+        assert not cand.empty

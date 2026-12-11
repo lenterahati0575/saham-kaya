@@ -456,7 +456,7 @@ with st.sidebar:
     # filesystem saat runtime) supaya bisa dipastikan 100% apakah app benar2 menjalankan
     # kode ini atau bukan, tanpa tebak-tebakan lagi lain kali ada laporan serupa - UPDATE
     # string ini setiap kali push signifikan.
-    st.caption("🔖 Versi kode: 2026-12-11-kandidat-disempurnakan")
+    st.caption("🔖 Versi kode: 2026-12-11c-centang-dikembalikan")
     session = get_market_session()
     st.markdown(f"""<div style="background:{session['color']};border-radius:10px;padding:12px;margin-bottom:12px;text-align:center;border:1px solid rgba(255,255,255,0.1);"><div style="font-size:11px;color:rgba(255,255,255,0.7);">MARKET SESSION</div><div style="font-size:16px;font-weight:700;color:#fff;margin:4px 0;">{session['session']}</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">{session['desc']}</div></div>""", unsafe_allow_html=True)
     if session['next_open'] and session['countdown'] > 0:
@@ -519,25 +519,21 @@ with st.sidebar:
     refresh = st.button("🔄 Refresh Data Live", use_container_width=True, type="primary")
     st.divider()
     st.subheader("🌐 Kondisi Pasar (IHSG)")
-    # WAJIB, tidak bisa dimatikan lagi (2026-12-11, user minta Kandidat disempurnakan): uji 891
-    # saham 2015-2026 menunjukkan kandidat saat IHSG di bawah MA50 rata-rata rugi -0,92% per
-    # transaksi (selang 95% -1,73..-0,15). Aturan baru: IHSG harus di atas MA50 DAN MA200.
-    filter_market = True
-    st.caption("Kandidat Swing hanya tampil saat IHSG di atas MA50 dan MA200 (aturan wajib, hasil uji historis).")
-    # Bug nyata dari laporan user: setelah filter Minervini (posisi 52-minggu) diterapkan
-    # sbg default aktif, di hari tertentu kandidat yang lolos jadi SANGAT sedikit (4 lolos
-    # RR/regime, cuma 1 yang lolos Minervini juga) - meski rata-rata 3 tahun filter ini
-    # meloloskan 58% kandidat, di hari² tertentu (mis. pasar baru terkoreksi, banyak saham
-    # blm 25% dari low 52w) bisa jauh lebih ketat dari rata-rata itu. Dibuat OPSIONAL (spt
-    # Gap Trend Aligned) drpd hard-code selalu ON - user bisa matikan saat kandidat terasa
-    # terlalu sedikit, README > "Referensi Screener Profesional".
+    # Default AKTIF (2026-12-11). Aturan baru: IHSG harus di atas MA50 DAN MA200. Centang tetap
+    # ditampilkan (permintaan user, supaya bisa mengamati/mempelajari saat pasar lemah) - kolom
+    # Status Kandidat di tab Semua tetap menuliskan "seharusnya gagal: ..." kalau dimatikan.
+    filter_market = st.checkbox("Sembunyikan kandidat Swing saat IHSG di bawah MA50/MA200", value=True,
+                                 help="Default AKTIF - uji 891 saham 2015-2026: kandidat saat IHSG di bawah MA50 "
+                                      "rata-rata RUGI -0,92% per transaksi (selang 95% -1,73..-0,15); saat IHSG di "
+                                      "atas MA50 dan MA200 konsisten positif. Matikan HANYA untuk mengamati/belajar, "
+                                      "bukan untuk membeli.")
+    # Posisi 52 minggu (Minervini): default AKTIF; sinyal yang gagal syarat ini rata-rata -1,11% per
+    # transaksi (uji 2015-2026) vs -0,17% Kandidat lama. Boleh dimatikan untuk mengamati.
     filter_minervini = st.checkbox("Wajib posisi 52-minggu (Minervini) di Kandidat", value=True,
-                                    help="Default AKTIF - divalidasi: kandidat yang GAGAL kriteria ini "
-                                         "(blm >=25% dari low 52 minggu, atau masih >35% di bawah high 52 "
-                                         "minggu) secara historis MERUGI (median -2,85%). Ambang sisi 'high' "
-                                         "sudah dilonggarkan dari 25% ke 35% (~68% kandidat lolos, naik dari "
-                                         "58%) khusus utk trader modal kecil yang butuh frekuensi lebih "
-                                         "sering - matikan checkbox ini kalau masih terasa terlalu sedikit.")
+                                    help="Default AKTIF - kandidat yang GAGAL kriteria ini (belum >=25% dari low 52 "
+                                         "minggu, atau masih >35% di bawah high 52 minggu) secara historis lebih "
+                                         "buruk (sinyal gagal rata-rata -1,11% per transaksi). Matikan HANYA untuk "
+                                         "mengamati; alasan gagal tetap tertulis di kolom Status Kandidat (tab Semua).")
     st.divider()
     st.subheader("🔮 IHSG Gann + Time Cycle")
     st.caption("Sudah diuji historis (10 tahun IHSG) - hit rate-nya SETARA hari acak, bukan lebih akurat. "
@@ -640,9 +636,12 @@ st.caption(f"Terakhir refresh: {datetime.now().strftime('%d %b %Y, %H:%M')} · {
 if regime["status"] == "BEARISH": st.error(f"📉 IHSG BEARISH (Close {regime['close']:,.0f} < MA50 {regime['ma']:,.0f})")
 elif regime["status"] == "BULLISH": st.success(f"📈 IHSG BULLISH (Close {regime['close']:,.0f} > MA50 {regime['ma']:,.0f})")
 elif regime["status"] == "UNKNOWN" and filter_market: st.warning("⚠️ Regime IHSG tidak terhitung (data kurang) - kandidat Swing disembunyikan (safe default, sama seperti BEARISH).")
-if regime_k["status"] == "BEARISH":
+if regime_k["status"] == "BEARISH" and filter_market:
     st.warning(f"🚦 Kandidat Swing disembunyikan: IHSG {regime_k['close']:,.0f} belum di atas MA50 ({regime_k['ma']:,.0f}) "
                f"dan MA200 ({regime_k['ma200']:,.0f}). Hasil uji historis: kandidat saat pasar lemah rata-rata merugi.")
+elif regime_k["status"] == "BEARISH":
+    st.error(f"⚠️ Saringan IHSG DIMATIKAN. IHSG {regime_k['close']:,.0f} masih di bawah MA50 ({regime_k['ma']:,.0f}) dan MA200 "
+             f"({regime_k['ma200']:,.0f}). Uji historis: kandidat di kondisi ini rata-rata rugi -0,92% per transaksi - gunakan hanya untuk mengamati, bukan membeli.")
 # Index utama (IHSG/LQ45/JII) - IDX30 & SRI-KEHATI tidak dimasukkan krn tidak ada data
 # gratis dari Yahoo Finance utk keduanya (sudah dicoba beberapa simbol, lihat screener.py).
 idx_snapshot = fetch_index_snapshot(ihsg_hist)
@@ -658,7 +657,7 @@ if idx_snapshot:
 # sinyal BUY tanpa Entry/SL/Target, membingungkan. Disamakan jadi 1 kondisi yg SAMA
 # PERSIS dgn build_trade_candidates(): market_ok = TRUE hanya kalau filter dimatikan
 # ATAU status benar2 BULLISH.
-market_ok = regime_k["status"] == "BULLISH"   # 2026-12-11: regime Kandidat = IHSG > MA50 dan MA200
+market_ok = (not filter_market) or (regime_k["status"] == "BULLISH")   # 2026-12-11: regime Kandidat = IHSG > MA50 dan MA200
 
 # Total Equity terbaru (kalau ada snapshot) - dipakai utk hitung Lot Auto-BUY berbasis risiko
 # (risk_pct_per_trade% dari modal / jarak Entry-SL), bukan lagi angka tetap 10 lot utk semua
@@ -684,7 +683,7 @@ if gj.is_configured():
 # - open_positions_from_candidates() akan tetap ambil cuma sebanyak max_posisi_per_hari
 # TERATAS (sudah diurutkan RR/VCP/Score) dari daftar yang lebih panjang ini.
 cands_swing_all = build_trade_candidates(table, price_data, int(donchian_lb), min_rr_swing, top_n=int(jumlah_kandidat_tampil),
-                                          require_bullish_regime=True, regime_status=regime_k["status"],
+                                          require_bullish_regime=filter_market, regime_status=regime_k["status"],
                                           total_equity=total_equity_now,
                                           risk_pct=risk_pct_per_trade,
                                           require_minervini_position=filter_minervini)
@@ -1186,7 +1185,7 @@ with t_semua:
     # Level harga untuk SEMUA sinyal BUY/STRONG BUY (2026-12-11, permintaan user: "tidak ada harga
     # beli, jual, SL"). Rumus sama dgn Kandidat; kolom Status menjelaskan lolos atau alasan gagal.
     level_semua = level_sinyal(table, price_data, int(donchian_lb), min_rr_swing, regime_status=regime_k["status"],
-                               require_minervini_position=filter_minervini)
+                               require_minervini_position=filter_minervini, regime_wajib=filter_market)
     if not level_semua.empty:
         lv = level_semua.drop(columns=["Lolos"]).copy()
         for kol in ["Entry", "Stop Loss", "Target 1R", "Target"]:

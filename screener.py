@@ -1178,7 +1178,8 @@ def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: f
                  regime_status: str | None = None, require_minervini_position: bool = True,
                  require_breakout: bool = True, require_trend: bool = True,
                  max_naik_dari_open_pct: float = 10.0, max_naik_hari_pct: float = 15.0,
-                 close_solid_min: float = 0.7, signal_filter=("STRONG BUY", "BUY")) -> pd.DataFrame:
+                 close_solid_min: float = 0.7, signal_filter=("STRONG BUY", "BUY"),
+                 regime_wajib: bool = True) -> pd.DataFrame:
     """Level harga (Entry, Stop Loss, Target 1R, Target, RR, Risiko %) untuk SEMUA sinyal BUY /
     STRONG BUY, plus kolom 'Status Kandidat' yang menjelaskan LOLOS atau semua alasan GAGAL.
 
@@ -1189,6 +1190,10 @@ def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: f
     jadi baris berstatus '✅ Lolos Kandidat' = persis hasil build_trade_candidates() (dijaga tes).
     BEDANYA: yang gagal tetap diberi level supaya terlihat, tetapi level itu REFERENSI saja -
     hasil uji historis sinyal tanpa saringan rata-rata tidak lebih baik dari saham acak.
+    Saringan yang DIMATIKAN user di sidebar (require_minervini_position=False atau regime_wajib=False)
+    tidak membuat baris gagal (sama dgn build_trade_candidates()), TETAPI kalau saham itu sebenarnya
+    gagal syarat tsb, status memuat catatan "seharusnya gagal: ..." supaya alasannya tetap terlihat
+    (2026-12-11, user ingin tetap bisa mengamati/mempelajari dgn centang dimatikan).
     Kolom hasil: Kode, Entry, Stop Loss, Target 1R, Target, RR, Risiko %, Lolos (bool), Status Kandidat."""
     cols = ["Kode", "Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %", "Lolos", "Status Kandidat"]
     rows = []
@@ -1198,18 +1203,20 @@ def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: f
         df = price_data.get(kode)
         entry = float(r["Harga"])
         alasan = []
+        catatan = []   # syarat yang gagal tetapi saringannya sedang DIMATIKAN user
         naik_open = r.get("Naik dari Open %", 0)
         if pd.notna(naik_open) and naik_open > max_naik_dari_open_pct:
             alasan.append(f"naik {naik_open:.0f}% dari open (kejar harga, maks {max_naik_dari_open_pct:g}%)")
-        if require_minervini_position and not bool(r.get("Minervini Position OK", False)):
+        if not bool(r.get("Minervini Position OK", False)):
             bawah = r.get("Pct Below High52w")
             atas = r.get("Pct Above Low52w")
             if pd.notna(bawah) and bawah > 35:
-                alasan.append(f"{bawah:.0f}% di bawah high 52 minggu (maks 35%)")
+                teks_52 = f"{bawah:.0f}% di bawah high 52 minggu (maks 35%)"
             elif pd.notna(atas) and atas < 25:
-                alasan.append(f"baru {atas:.0f}% di atas low 52 minggu (min 25%)")
+                teks_52 = f"baru {atas:.0f}% di atas low 52 minggu (min 25%)"
             else:
-                alasan.append("posisi 52 minggu belum sehat")
+                teks_52 = "posisi 52 minggu belum sehat"
+            (alasan if require_minervini_position else catatan).append(teks_52)
         if require_breakout and r.get("Status Breakout") != "BREAKOUT":
             alasan.append("bukan breakout")
         perubahan_pct = r.get("Perubahan %", 0)
@@ -1250,12 +1257,17 @@ def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: f
                     alasan.append(f"RR {rr:.1f} di bawah minimum {min_rr:g}")
         else:
             alasan.append("level Donchian tidak tersedia")
+        regime_ok = regime_status == "BULLISH"
+        if not regime_ok and not regime_wajib:
+            catatan.append("IHSG di bawah MA50/MA200")
         if alasan:
             status, lolos = "❌ " + "; ".join(alasan), False
-        elif regime_status != "BULLISH":
+        elif not regime_ok and regime_wajib:
             status, lolos = "⏸ Lolos saringan saham, tetapi IHSG di bawah MA50/MA200", False
         else:
             status, lolos = "✅ Lolos Kandidat", True
+            if catatan:
+                status += " (saringan dimatikan, seharusnya gagal: " + "; ".join(catatan) + ")"
         rows.append({
             "Kode": kode, "Entry": round(entry, 0),
             "Stop Loss": round(sl, 0) if sl is not None else np.nan,
