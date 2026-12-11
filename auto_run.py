@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 from screener import (
     DEFAULT_PARAMS, load_ticker_universe, get_price_history_with_report, build_screener_table,
-    build_trade_candidates, fetch_ihsg_history, market_regime,
+    build_trade_candidates, fetch_ihsg_history, market_regime, market_regime_kandidat,
 )
 import gsheet_journal as gj
 import equity as eq
@@ -140,9 +140,11 @@ def main():
     # SENGAJA independen dari checkbox dashboard ("Wajib posisi 52-minggu") yang bisa
     # dimatikan user; skrip otomatis tanpa pengawasan ini tetap pakai default paling
     # tervalidasi/aman, terlepas apa yang sedang dipilih user di dashboard interaktifnya. ----
-    ihsg_hist = fetch_ihsg_history()
-    regime = market_regime(ihsg_hist)
-    log(f"Regime IHSG: {regime['status']}")
+    # 2026-12-11: regime Kandidat = IHSG di atas MA50 DAN MA200 (butuh data 1 tahun). Saringan
+    # breakout nyata, tren MA50>MA200 dan "naik < 15%" ikut otomatis (default build_trade_candidates()).
+    ihsg_hist = fetch_ihsg_history(period="1y")
+    regime = market_regime_kandidat(ihsg_hist)
+    log(f"Regime IHSG (Kandidat: di atas MA50 dan MA200): {regime['status']}")
     cands_swing = build_trade_candidates(table, price_data, DONCHIAN_LB_SWING, MIN_RR_SWING, top_n=10,
                                           require_bullish_regime=True, regime_status=regime["status"],
                                           total_equity=total_equity_now, risk_pct=RISK_PCT_PER_TRADE)

@@ -4142,3 +4142,42 @@ streamlit run app.py
 ```
 
 Buka `http://localhost:8501` di browser.
+
+
+## Penyempurnaan Kandidat (2026-12-11)
+
+Pemicu: JARR dan TEBE STRONG BUY di tab Semua tetapi tidak masuk Kandidat, lalu naik; sebagian kandidat justru turun. Diuji di 891 saham, 2015-2026, biaya 0,4% + slippage dipotong, dibagi latih 2015-21 / uji 2022-26 dan 3 bagian waktu. Hasil uji historis, bukan saran investasi.
+
+**Temuan tentang Kandidat lama**
+- Kandidat saat IHSG di bawah MA50 rata-rata rugi -0,92% per transaksi (selang 95% -1,73..-0,15). Di atas MA50 dan MA200 konsisten positif.
+- Sinyal menggandakan peluang naik >= 5% besok (11,9% vs 5,8% acak), tetapi saringan lama tidak menambahnya. Keuntungan sinyal ada di gap pembukaan besok (+0,7%); setelah open, rata-rata turun lagi 0,3 sampai 1,1%.
+- Saringan yang diuji dan DITOLAK: jarak ke MA20 (yang jauh justru lebih baik), close >= 90% rentang (tidak konsisten latih/uji).
+
+**Yang diterapkan**
+1. Regime wajib: IHSG di atas MA50 DAN MA200 (`market_regime_kandidat()`, data 1 tahun). Checkbox lama "Sembunyikan kandidat Swing saat IHSG Bearish" dihapus (dulu bisa dimatikan).
+2. `build_trade_candidates()`: `require_breakout` (Status Breakout = BREAKOUT), `require_trend` (Close > MA50 > MA200), `max_naik_hari_pct` = 15 (hampir ARA, tidak bisa dibeli di Entry).
+3. Kolom baru "Target 1R" = Entry + 1x risiko.
+4. Default slider "Jumlah saham dipindai" = 962 (seluruh saham).
+
+**Hasil (masuk di close sinyal, rencana: jual separuh di 1R, sisa SL naik ke harga masuk lalu low 5 hari)**
+
+| | Menang | Rata-rata bersih | PF |
+|---|---|---|---|
+| Kandidat lama | 46% | +0,42% | 1,11 |
+| Kandidat baru | 54% | +2,84% | 1,73 |
+| Kandidat baru, tanpa 10 saham teratas | 52% | +1,15% | 1,28 |
+| Kandidat baru, masuk di OPEN besok | 51% | +1,91% | 1,43 |
+| Kandidat baru, open besok, tanpa 10 saham teratas | 49% | +0,32% | 1,07 |
+
+Per bagian waktu (masuk close): 2015-18 +1,13% (51%), 2019-22 +0,47% (50%), 2023-26 +5,33% (58%). Perbaikan ada di semua bagian, tetapi 2019-22 tipis.
+
+**Batas yang harus diingat**
+- Data hanya berisi saham yang masih terdaftar (tidak ada saham delisting): angka mutlak cenderung optimistis.
+- 10 saham menyumbang 62% total untung (MORA, RMKE, DMMX, IRSX dll); 242 dari 404 saham total hasilnya negatif.
+- Sinyal hari ini baru pasti setelah close; membeli di open besok kehilangan sebagian besar keunggulan.
+- Jurnal otomatis (auto_run.py) tetap memakai Target lama (measured move), yang lebih rendah menangnya (42% dalam uji). Rencana "jual separuh di 1R" hanya tampil sebagai kolom Target 1R untuk dipakai manual.
+- Saat IHSG di bawah MA50/MA200 (kondisi 11 Des 2026: 5.209 vs MA50 5.379 dan MA200 6.352), Kandidat kosong; itu disengaja.
+
+Skrip uji: `uji_kandidat_v3.py`, `analisis_v3.py`, `robust_v3.py` (di folder kerja sesi, bukan di repo).
+
+**Tab Semua: level harga untuk semua sinyal (2026-12-11).** Permintaan user: saham BUY/STRONG BUY di tab Semua tidak punya harga beli, jual dan SL. `level_sinyal()` (screener.py) menambah kolom Status Kandidat, Entry, Stop Loss, Target 1R, Target, RR dan Risiko % untuk SEMUA sinyal BUY/STRONG BUY dengan rumus yang sama seperti Kandidat. Status memuat ✅ (lolos), ⏸ (lolos saringan saham, IHSG lemah) atau ❌ beserta SEMUA alasan gagal (mis. "39% di bawah high 52 minggu (maks 35%)"). Dijaga tes: baris ✅ = persis hasil `build_trade_candidates()` (tes sintetis + 30 hari data nyata, 24 vs 24 saham, beda 0). Level pada baris ❌/⏸ hanya referensi; uji historis sinyal tanpa saringan rata-rata tidak lebih baik dari saham acak (swing bersih -0,75% per transaksi).

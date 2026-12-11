@@ -1005,7 +1005,10 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
                             require_bullish_regime: bool = False, regime_status: str | None = None,
                             total_equity: float | None = None, risk_pct: float = 1.0,
                             max_naik_dari_open_pct: float = 10.0,
-                            require_minervini_position: bool = True) -> pd.DataFrame:
+                            require_minervini_position: bool = True,
+                            require_breakout: bool = True,
+                            require_trend: bool = True,
+                            max_naik_hari_pct: float = 15.0) -> pd.DataFrame:
     """
     Entry = harga sekarang. Stop Loss = Donchian Low (lookback) - stop struktural, bukan persen tetap.
     Target = Donchian High + (Donchian High - Donchian Low) - proyeksi measured-move dari lebar channel.
@@ -1041,6 +1044,26 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
     kosong (default, mis. belum ada snapshot Equity), "Lot" tidak diisi - caller/consumer di
     hilir (open_positions_from_candidates) tetap fallback ke default lama.
 
+    PENYEMPURNAAN 2026-12-11 (user: "kandidat disempurnakan agar lebih banyak peluang untung
+    dibanding rugi", setelah JARR/TEBE naik tetapi tidak masuk dan kandidat lain turun). Diuji
+    walk-forward 891 saham 2015-2026, masuk di close sinyal, biaya + slippage dipotong, dibagi
+    latih 2015-21 / uji 2022-26 dan 3 bagian waktu (hasil lengkap README > "Penyempurnaan
+    Kandidat 2026-12-11"). Tiga saringan di bawah dipilih karena MEMBAIK di semua bagian waktu,
+    bukan cuma rata-rata keseluruhan:
+    - require_breakout: Status Breakout wajib "BREAKOUT" (close > high tertinggi 20 hari
+      sebelumnya). Sinyal BUY bisa muncul tanpa breakout (skor dari kenaikan + volume saja);
+      yang bukan breakout terbukti lebih buruk (menang 27%/25% vs 39%/41%).
+    - require_trend: Close > MA50 > MA200 (butuh >= 200 bar). Menyaring breakout di tren turun.
+    - max_naik_hari_pct: buang yang naik >= 15% hari itu (hampir ARA, praktis tidak bisa
+      dibeli di harga Entry).
+    Bersama syarat IHSG di atas MA50 DAN MA200 (market_regime_kandidat()), kandidat lama
+    (menang 46%, rata-rata +0,42% dengan jual separuh di 1R) naik jadi menang 54%, rata-rata
+    +2,84% (tanpa 10 saham teratas: 52%, +1,15%). Hasil mutlak cenderung optimistis: data
+    hanya berisi saham yang masih terdaftar (tanpa saham delisting) dan 62% total untung
+    dari 10 saham. Kolom "Target 1R" = Entry + 1x risiko (jarak Entry-SL): rencana yang diuji
+    adalah jual separuh di sini, sisa ditahan dengan SL naik ke harga masuk lalu mengikuti
+    low 5 hari. Hasil uji historis, bukan saran investasi.
+
     require_minervini_position (default True): filter dari referensi screener profesional
     (Mark Minervini - Trend Template/SEPA) - user minta dicek "apa yang perlu disempurnakan
     krn win rate rendah, banyak saham potensial tidak masuk". Dibacktest (350 saham/3 tahun,
@@ -1061,7 +1084,20 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
             continue
         if require_minervini_position and not bool(r.get("Minervini Position OK", False)):
             continue
+        if require_breakout and r.get("Status Breakout") != "BREAKOUT":
+            continue
+        perubahan_pct = r.get("Perubahan %", 0)
+        if pd.notna(perubahan_pct) and perubahan_pct * 100 >= max_naik_hari_pct:
+            continue
         df = price_data.get(kode)
+        if require_trend:
+            if df is None or len(df) < 200:
+                continue
+            close_s = df["Close"]
+            ma50_now = float(close_s.rolling(50).mean().iloc[-1])
+            ma200_now = float(close_s.rolling(200).mean().iloc[-1])
+            if not (float(r["Harga"]) > ma50_now > ma200_now):
+                continue
         dh, dl = _donchian_levels(df, lookback)
         if dh is None or dl is None or dl <= 0:
             continue
@@ -1106,6 +1142,7 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
         row_out = {
             "Saham": kode, "RR": round(rr, 2), "Entry": round(entry, 0),
             "Target": round(target, 0), "Stop Loss": round(sl, 0),
+            "Target 1R": round(entry + risk, 0),
             "Score": int(r["Score"]), "Nilai Transaksi": r["Value Traded (Rp)"],
             "Hari Likuid (20h)": _hitung_hari_likuid(df, DEFAULT_PARAMS["min_value_traded"]),
             "Chart": tradingview_url(kode),
@@ -1135,6 +1172,100 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
     # sendiri (cuma boost ranking, bukan filter keras - lihat komentar "Momentum 5 Hari" di atas).
     return out.sort_values(["RR", "Momentum 5 Hari", "Score"],
                             ascending=[False, False, False]).head(top_n).reset_index(drop=True)
+
+
+def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: float = 1.5,
+                 regime_status: str | None = None, require_minervini_position: bool = True,
+                 require_breakout: bool = True, require_trend: bool = True,
+                 max_naik_dari_open_pct: float = 10.0, max_naik_hari_pct: float = 15.0,
+                 close_solid_min: float = 0.7, signal_filter=("STRONG BUY", "BUY")) -> pd.DataFrame:
+    """Level harga (Entry, Stop Loss, Target 1R, Target, RR, Risiko %) untuk SEMUA sinyal BUY /
+    STRONG BUY, plus kolom 'Status Kandidat' yang menjelaskan LOLOS atau semua alasan GAGAL.
+
+    Dibuat 2026-12-11 (user: saham di tab Semua sama-sama punya peluang naik tetapi tidak ada
+    harga beli, jual dan SL). RUMUS Entry/SL/Target SAMA PERSIS dgn build_trade_candidates()
+    (Entry = Harga, SL = paling ketat dari Donchian Low/MA20/-10% yang < Entry, Target = Donchian
+    High + lebar channel, Target 1R = Entry + 1x risiko); urutan dan ambang saringan juga sama,
+    jadi baris berstatus '✅ Lolos Kandidat' = persis hasil build_trade_candidates() (dijaga tes).
+    BEDANYA: yang gagal tetap diberi level supaya terlihat, tetapi level itu REFERENSI saja -
+    hasil uji historis sinyal tanpa saringan rata-rata tidak lebih baik dari saham acak.
+    Kolom hasil: Kode, Entry, Stop Loss, Target 1R, Target, RR, Risiko %, Lolos (bool), Status Kandidat."""
+    cols = ["Kode", "Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %", "Lolos", "Status Kandidat"]
+    rows = []
+    picks = table[table["Signal"].isin(signal_filter)]
+    for _, r in picks.iterrows():
+        kode = r["Kode"]
+        df = price_data.get(kode)
+        entry = float(r["Harga"])
+        alasan = []
+        naik_open = r.get("Naik dari Open %", 0)
+        if pd.notna(naik_open) and naik_open > max_naik_dari_open_pct:
+            alasan.append(f"naik {naik_open:.0f}% dari open (kejar harga, maks {max_naik_dari_open_pct:g}%)")
+        if require_minervini_position and not bool(r.get("Minervini Position OK", False)):
+            bawah = r.get("Pct Below High52w")
+            atas = r.get("Pct Above Low52w")
+            if pd.notna(bawah) and bawah > 35:
+                alasan.append(f"{bawah:.0f}% di bawah high 52 minggu (maks 35%)")
+            elif pd.notna(atas) and atas < 25:
+                alasan.append(f"baru {atas:.0f}% di atas low 52 minggu (min 25%)")
+            else:
+                alasan.append("posisi 52 minggu belum sehat")
+        if require_breakout and r.get("Status Breakout") != "BREAKOUT":
+            alasan.append("bukan breakout")
+        perubahan_pct = r.get("Perubahan %", 0)
+        if pd.notna(perubahan_pct) and perubahan_pct * 100 >= max_naik_hari_pct:
+            alasan.append(f"naik {perubahan_pct * 100:.0f}% hari ini (hampir ARA, sulit dibeli)")
+        if require_trend:
+            if df is None or len(df) < 200:
+                alasan.append("histori kurang dari 200 hari")
+            else:
+                ma50_now = float(df["Close"].rolling(50).mean().iloc[-1])
+                ma200_now = float(df["Close"].rolling(200).mean().iloc[-1])
+                if not (entry > ma50_now > ma200_now):
+                    alasan.append("tren belum Close > MA50 > MA200")
+        if df is not None and len(df) >= 1:
+            today_high = float(df["High"].iloc[-1])
+            today_low = float(df["Low"].iloc[-1])
+            day_range = today_high - today_low
+            close_pos = 1.0 if day_range <= 0 else (entry - today_low) / day_range
+            if close_pos < close_solid_min:
+                alasan.append(f"close tidak solid (di {close_pos * 100:.0f}% rentang hari)")
+        dh, dl = _donchian_levels(df, lookback)
+        sl = target = risk = rr = None
+        if dh is not None and dl is not None and dl > 0:
+            ma20 = float(df["Close"].rolling(20).mean().iloc[-1]) if len(df) >= 20 else dl
+            sl_cap = entry * 0.90
+            sl_candidates = [x for x in [dl, ma20, sl_cap] if x < entry]
+            sl = max(sl_candidates) if sl_candidates else sl_cap
+            target = dh + (dh - dl)
+            risk = entry - sl
+            reward = target - entry
+            if risk <= 0:
+                alasan.append("level stop tidak valid")
+            elif reward <= 0:
+                alasan.append("harga sudah melewati target")
+            else:
+                rr = reward / risk
+                if rr < min_rr:
+                    alasan.append(f"RR {rr:.1f} di bawah minimum {min_rr:g}")
+        else:
+            alasan.append("level Donchian tidak tersedia")
+        if alasan:
+            status, lolos = "❌ " + "; ".join(alasan), False
+        elif regime_status != "BULLISH":
+            status, lolos = "⏸ Lolos saringan saham, tetapi IHSG di bawah MA50/MA200", False
+        else:
+            status, lolos = "✅ Lolos Kandidat", True
+        rows.append({
+            "Kode": kode, "Entry": round(entry, 0),
+            "Stop Loss": round(sl, 0) if sl is not None else np.nan,
+            "Target 1R": round(entry + risk, 0) if risk is not None and risk > 0 else np.nan,
+            "Target": round(target, 0) if target is not None else np.nan,
+            "RR": round(rr, 2) if rr is not None else np.nan,
+            "Risiko %": round(risk / entry * 100, 1) if risk is not None and risk > 0 else np.nan,
+            "Lolos": lolos, "Status Kandidat": status,
+        })
+    return pd.DataFrame(rows, columns=cols)
 
 
 def compute_zigzag_pivots(close: pd.Series, threshold_pct: float = 10.0) -> list[tuple[int, float, str]]:
@@ -1690,6 +1821,23 @@ def market_regime(ihsg_df: pd.DataFrame, ma_period: int = 50) -> dict:
         return {"status": "UNKNOWN", "close": close, "ma": None}
     status = "BULLISH" if close > ma else "BEARISH"
     return {"status": status, "close": close, "ma": ma}
+
+
+def market_regime_kandidat(ihsg_df: pd.DataFrame) -> dict:
+    """Regime untuk Kandidat Swing: BULLISH hanya kalau IHSG di atas MA50 DAN MA200.
+    Diuji 2026-12-11 (README > "Penyempurnaan Kandidat 2026-12-11"): kandidat saat IHSG di bawah
+    MA50 rata-rata rugi (-0,92% per transaksi, selang 95% -1,73..-0,15); di atas MA50 dan MA200
+    hasilnya konsisten positif di 3 bagian waktu. Butuh >= 200 bar (pakai period="1y").
+    Kembalikan status, close, ma (MA50), ma200."""
+    if ihsg_df is None or ihsg_df.empty or len(ihsg_df) < 200:
+        return {"status": "UNKNOWN", "close": None, "ma": None, "ma200": None}
+    close = float(ihsg_df["Close"].iloc[-1])
+    ma50 = float(ihsg_df["Close"].rolling(50).mean().iloc[-1])
+    ma200 = float(ihsg_df["Close"].rolling(200).mean().iloc[-1])
+    if pd.isna(ma50) or pd.isna(ma200):
+        return {"status": "UNKNOWN", "close": close, "ma": None, "ma200": None}
+    status = "BULLISH" if (close > ma50 and close > ma200) else "BEARISH"
+    return {"status": status, "close": close, "ma": ma50, "ma200": ma200}
 
 
 @st.cache_data(ttl=300, show_spinner=False)

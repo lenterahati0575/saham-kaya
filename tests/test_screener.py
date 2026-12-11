@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from screener import (DEFAULT_PARAMS, compute_metrics, market_regime, build_trade_candidates,
+from screener import (DEFAULT_PARAMS, compute_metrics, market_regime, market_regime_kandidat, build_trade_candidates, level_sinyal,
                       ihsg_seasonality, build_screener_table,
                       compute_zigzag_pivots, detect_open_ihsg_gaps, ihsg_gap_fill_stats,
                       _hitung_hari_likuid,
@@ -361,7 +361,7 @@ class TestBuildTradeCandidates:
             ),
             "BBB": _flat_ohlcv(25, price=1000),
         }
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=2.0, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=2.0, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert isinstance(out, pd.DataFrame)
         # Tidak boleh ada baris dengan RR < 2.0
         if not out.empty:
@@ -380,15 +380,15 @@ class TestBuildTradeCandidates:
                 **{"Low": lambda d: d["Low"].where(d.index != d.index[-2], 900)}
             ),
         }
-        out_bearish = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False,
+        out_bearish = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False,
                                               require_bullish_regime=True, regime_status="BEARISH")
         assert out_bearish.empty
 
-        out_bullish = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False,
+        out_bullish = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False,
                                               require_bullish_regime=True, regime_status="BULLISH")
         assert not out_bullish.empty
 
-        out_default = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False)
+        out_default = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert not out_default.empty  # require_bullish_regime default False - perilaku lama tidak berubah
 
     def test_tanpa_total_equity_lot_tidak_diisi(self):
@@ -396,7 +396,7 @@ class TestBuildTradeCandidates:
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 910.0, "Value Traded (Rp)": 5e9}])
         price_data = {"AAA": _flat_ohlcv(25, price=1000).assign(
             **{"Low": lambda d: d["Low"].where(d.index != d.index[-2], 900)})}
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert "Lot" not in out.columns  # perilaku lama: fallback ke default 10 lot di gsheet_journal.py
 
     def test_dengan_total_equity_lot_dihitung_dari_risiko(self):
@@ -405,7 +405,7 @@ class TestBuildTradeCandidates:
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 910.0, "Value Traded (Rp)": 5e9}])
         price_data = {"AAA": _flat_ohlcv(25, price=1000).assign(
             **{"Low": lambda d: d["Low"].where(d.index != d.index[-2], 900)})}
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False,
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False,
                                       total_equity=10_000_000, risk_pct=1.0)
         assert "Lot" in out.columns
         assert out.iloc[0]["Lot"] == 100
@@ -416,7 +416,7 @@ class TestBuildTradeCandidates:
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 910.0, "Value Traded (Rp)": 5e9}])
         price_data = {"AAA": _flat_ohlcv(25, price=1000).assign(
             **{"Low": lambda d: d["Low"].where(d.index != d.index[-2], 900)})}
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False,
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False,
                                       total_equity=100.0, risk_pct=1.0)
         assert out.empty
 
@@ -434,19 +434,19 @@ class TestBuildTradeCandidates:
     def test_close_solid_dekat_high_lolos(self):
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 950.0, "Value Traded (Rp)": 5e9}])
         pd_ = self._price_data_close_pos(today_high=960.0, today_low=900.0)  # close_pos=0.83
-        out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert not out.empty
 
     def test_close_solid_fade_dikeluarkan(self):
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 950.0, "Value Traded (Rp)": 5e9}])
         pd_ = self._price_data_close_pos(today_high=1000.0, today_low=900.0)  # close_pos=0.5, fade
-        out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert out.empty
 
     def test_close_solid_ara_high_eq_low_dianggap_solid(self):
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 950.0, "Value Traded (Rp)": 5e9}])
         pd_ = self._price_data_close_pos(today_high=950.0, today_low=950.0)  # High==Low
-        out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, pd_, lookback=20, min_rr=0.1, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert not out.empty
 
 
@@ -909,19 +909,19 @@ class TestFilterAntiKejarHarga:
 
     def test_naik_dari_open_melebihi_ambang_default_dilewati(self):
         table, price_data = self._fixture(naik_dari_open_pct=15.0)  # > ambang default 10%
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert out.empty
 
     def test_naik_dari_open_dalam_ambang_tetap_lolos(self):
         table, price_data = self._fixture(naik_dari_open_pct=5.0)  # <= ambang default 10%
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert not out.empty
 
     def test_ambang_bisa_diatur_manual(self):
         table, price_data = self._fixture(naik_dari_open_pct=15.0)
-        out_default = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False)
+        out_default = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert out_default.empty
-        out_longgar = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False,
+        out_longgar = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False,
                                               max_naik_dari_open_pct=20.0)
         assert not out_longgar.empty
 
@@ -931,7 +931,7 @@ class TestFilterAntiKejarHarga:
         table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 5, "Harga": 910.0, "Value Traded (Rp)": 5e9}])
         price_data = {"AAA": _flat_ohlcv(25, price=1000).assign(
             **{"Low": lambda d: d["Low"].where(d.index != d.index[-2], 900)})}
-        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False)
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_minervini_position=False, require_trend=False, require_breakout=False)
         assert not out.empty
 
 
@@ -1117,7 +1117,7 @@ class TestMinerviniFilterDiTradeCandidates:
     def test_matikan_filter_meloloskan_kandidat_yang_sama(self):
         table, price_data = self._fixture_gagal_minervini()
         out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10,
-                                      require_minervini_position=False)
+                                      require_minervini_position=False, require_trend=False, require_breakout=False)
         assert not out.empty
 
     def test_kolom_tidak_ada_dianggap_gagal_bukan_crash(self):
@@ -1180,3 +1180,139 @@ class TestFilterSahamTidakAktifSuspen:
 if __name__ == "__main__":
     import sys
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+class TestMarketRegimeKandidat:
+    """Regime Kandidat (2026-12-11): IHSG harus di atas MA50 DAN MA200."""
+
+    @staticmethod
+    def _ihsg(closes):
+        idx = pd.date_range("2024-01-01", periods=len(closes), freq="B")
+        return pd.DataFrame({"Close": closes}, index=idx)
+
+    def test_bullish_saat_di_atas_ma50_dan_ma200(self):
+        r = market_regime_kandidat(self._ihsg([1000 + i for i in range(260)]))
+        assert r["status"] == "BULLISH"
+        assert r["close"] > r["ma"] > r["ma200"]
+
+    def test_bearish_saat_di_atas_ma50_tetapi_di_bawah_ma200(self):
+        # turun dalam lalu pantul: close di atas MA50 tetapi masih di bawah MA200
+        closes = [1000.0] * 145 + [800.0] * 40 + [800 + 100 * (i + 1) / 15 for i in range(15)] + [900.0] * 5
+        r = market_regime_kandidat(self._ihsg(closes))
+        assert r["close"] > r["ma"]
+        assert r["close"] < r["ma200"]
+        assert r["status"] == "BEARISH"
+
+    def test_unknown_saat_data_kurang_dari_200_bar(self):
+        assert market_regime_kandidat(self._ihsg([1000.0] * 120))["status"] == "UNKNOWN"
+        assert market_regime_kandidat(pd.DataFrame())["status"] == "UNKNOWN"
+
+
+class TestPenyempurnaanKandidat20261211:
+    """Saringan baru build_trade_candidates(): breakout nyata, tren Close > MA50 > MA200,
+    dan tidak naik >= 15% hari itu. Kolom baru 'Target 1R' = Entry + 1x risiko."""
+
+    @staticmethod
+    def _fixture(n=300, status="BREAKOUT", perubahan=0.03):
+        price_data = {"AAA": _uptrend_ohlcv(n, start_price=1000.0, step=2.0)}
+        harga = float(price_data["AAA"]["Close"].iloc[-1])
+        table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 6, "Harga": harga,
+                                "Value Traded (Rp)": 5e9, "Naik dari Open %": 1.0, "Minervini Position OK": True,
+                                "Status Breakout": status, "Perubahan %": perubahan}])
+        return table, price_data, harga
+
+    def test_lolos_semua_dan_target_1r_benar(self):
+        table, price_data, harga = self._fixture()
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10)
+        assert len(out) == 1
+        r = out.iloc[0]
+        assert r["Target 1R"] == pytest.approx(r["Entry"] + (r["Entry"] - r["Stop Loss"]), abs=1.0)
+        assert r["Entry"] < r["Target 1R"] < r["Target"]
+
+    def test_bukan_breakout_dibuang_default_dan_lolos_kalau_dimatikan(self):
+        table, price_data, _ = self._fixture(status="NETRAL")
+        assert build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10).empty
+        assert not build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_breakout=False).empty
+
+    def test_naik_15_persen_atau_lebih_dibuang_dan_ambang_bisa_diatur(self):
+        table, price_data, _ = self._fixture(perubahan=0.16)
+        assert build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10).empty
+        assert not build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, max_naik_hari_pct=20.0).empty
+
+    def test_histori_kurang_dari_200_bar_gagal_tren_kecuali_dimatikan(self):
+        table, price_data, _ = self._fixture(n=150)
+        assert build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10).empty
+        assert not build_trade_candidates(table, price_data, lookback=20, min_rr=1.5, top_n=10, require_trend=False).empty
+
+    def test_tren_turun_gagal_tren(self):
+        price_data = {"AAA": _uptrend_ohlcv(300, start_price=2000.0, step=-2.0)}
+        harga = float(price_data["AAA"]["Close"].iloc[-1])
+        table = pd.DataFrame([{"Kode": "AAA", "Signal": "BUY", "Score": 6, "Harga": harga, "Value Traded (Rp)": 5e9,
+                                "Naik dari Open %": 1.0, "Minervini Position OK": True, "Status Breakout": "BREAKOUT",
+                                "Perubahan %": 0.03}])
+        out = build_trade_candidates(table, price_data, lookback=20, min_rr=0.1, top_n=10)
+        assert out.empty
+
+
+class TestLevelSinyal:
+    """level_sinyal() = Entry/SL/Target untuk SEMUA sinyal BUY/STRONG BUY di tab Semua. Aturan
+    emas: baris berstatus Lolos HARUS sama persis dgn hasil build_trade_candidates()."""
+
+    @staticmethod
+    def _data(n=300, step=2.0):
+        price_data = {"AAA": _uptrend_ohlcv(n, start_price=1000.0, step=step)}
+        return price_data, float(price_data["AAA"]["Close"].iloc[-1])
+
+    @staticmethod
+    def _row(harga, **kw):
+        base = {"Kode": "AAA", "Signal": "BUY", "Score": 6, "Harga": harga, "Value Traded (Rp)": 5e9, "Naik dari Open %": 1.0,
+                "Minervini Position OK": True, "Status Breakout": "BREAKOUT", "Perubahan %": 0.03}
+        base.update(kw)
+        return base
+
+    def test_lolos_dan_level_sama_dengan_kandidat(self):
+        price_data, harga = self._data()
+        table = pd.DataFrame([self._row(harga)])
+        lv = level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH")
+        cand = build_trade_candidates(table, price_data, 20, 1.5, top_n=10)
+        assert len(lv) == 1 and bool(lv.iloc[0]["Lolos"]) and lv.iloc[0]["Status Kandidat"].startswith("✅")
+        for kol in ["Entry", "Stop Loss", "Target", "Target 1R", "RR"]:
+            assert lv.iloc[0][kol] == pytest.approx(cand.iloc[0][kol])
+
+    def test_ihsg_lemah_tampil_pause_bukan_lolos(self):
+        price_data, harga = self._data()
+        lv = level_sinyal(pd.DataFrame([self._row(harga)]), price_data, 20, 1.5, regime_status="BEARISH")
+        assert not bool(lv.iloc[0]["Lolos"]) and lv.iloc[0]["Status Kandidat"].startswith("⏸")
+        assert lv.iloc[0]["Entry"] > 0 and lv.iloc[0]["Stop Loss"] > 0 and lv.iloc[0]["Target"] > 0
+
+    def test_gagal_tetap_diberi_level_dan_semua_alasan(self):
+        price_data, harga = self._data()
+        row = self._row(harga, **{"Status Breakout": "NETRAL", "Perubahan %": 0.16, "Naik dari Open %": 12.0, "Minervini Position OK": False, "Pct Below High52w": 44.6})
+        lv = level_sinyal(pd.DataFrame([row]), price_data, 20, 1.5, regime_status="BULLISH")
+        st_ = lv.iloc[0]["Status Kandidat"]
+        assert st_.startswith("❌")
+        for frag in ["bukan breakout", "di bawah high 52 minggu", "dari open", "hampir ARA"]:
+            assert frag in st_
+        assert lv.iloc[0]["Entry"] > 0 and lv.iloc[0]["Stop Loss"] > 0
+
+    def test_hanya_sinyal_buy_yang_dihitung(self):
+        price_data, harga = self._data()
+        table = pd.DataFrame([self._row(harga, Signal="HOLD")])
+        assert level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH").empty
+
+    def test_konsisten_dengan_build_trade_candidates_di_banyak_kombinasi(self):
+        price_data, harga = self._data()
+        variasi = [dict(), {"Status Breakout": "NETRAL"}, {"Perubahan %": 0.16}, {"Naik dari Open %": 12.0}, {"Minervini Position OK": False},
+                   {"Signal": "STRONG BUY"}, {"Perubahan %": 0.149}, {"Naik dari Open %": 10.0}]
+        for v in variasi:
+            table = pd.DataFrame([self._row(harga, **v)])
+            lolos_lv = bool(level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH").iloc[0]["Lolos"])
+            lolos_cand = not build_trade_candidates(table, price_data, 20, 1.5, top_n=10).empty
+            assert lolos_lv == lolos_cand, f"beda untuk {v}"
+
+    def test_histori_pendek_gagal_tren_sama_dengan_kandidat(self):
+        price_data, harga = self._data(n=150)
+        table = pd.DataFrame([self._row(harga)])
+        lv = level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH")
+        assert not bool(lv.iloc[0]["Lolos"]) and "200 hari" in lv.iloc[0]["Status Kandidat"]
+        assert build_trade_candidates(table, price_data, 20, 1.5, top_n=10).empty

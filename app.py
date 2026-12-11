@@ -10,8 +10,8 @@ WIB = ZoneInfo("Asia/Jakarta")
 import math
 import numpy as np
 from screener import (DEFAULT_PARAMS, load_ticker_universe, get_price_history_with_report, build_screener_table,
-                      build_trade_candidates, build_v_shape_candidates,
-                      fetch_ihsg_history, market_regime, _donchian_levels, fetch_index_snapshot, ihsg_seasonality,
+                      build_trade_candidates, level_sinyal, build_v_shape_candidates,
+                      fetch_ihsg_history, market_regime, market_regime_kandidat, _donchian_levels, fetch_index_snapshot, ihsg_seasonality,
                       detect_open_ihsg_gaps, ihsg_gap_fill_stats, fetch_fundamental_snapshot,
                       build_rebound_berkualitas, arb_limit_pct, tambah_fundamental_arb,
                       keadaan_ihsg_crash, rencana_crash, build_crash_blue_chips, build_saham_tahan_banting,
@@ -443,6 +443,9 @@ st.caption("Data live Yahoo Finance · Gate likuiditas + Donchian 20D Breakout �
 universe = load_ticker_universe()
 ihsg_hist = fetch_ihsg_history()
 regime = market_regime(ihsg_hist)
+# Regime KHUSUS Kandidat Swing (2026-12-11): IHSG di atas MA50 DAN MA200, butuh data 1 tahun
+# (ihsg_hist di atas hanya 3 bulan, cukup untuk MA50 tetapi tidak untuk MA200).
+regime_k = market_regime_kandidat(fetch_ihsg_history(period="1y"))
 
 with st.sidebar:
     st.header("⚙️ Parameter Filter")
@@ -453,7 +456,7 @@ with st.sidebar:
     # filesystem saat runtime) supaya bisa dipastikan 100% apakah app benar2 menjalankan
     # kode ini atau bukan, tanpa tebak-tebakan lagi lain kali ada laporan serupa - UPDATE
     # string ini setiap kali push signifikan.
-    st.caption("🔖 Versi kode: 2026-12-08-peluang-dihapus")
+    st.caption("🔖 Versi kode: 2026-12-11-kandidat-disempurnakan")
     session = get_market_session()
     st.markdown(f"""<div style="background:{session['color']};border-radius:10px;padding:12px;margin-bottom:12px;text-align:center;border:1px solid rgba(255,255,255,0.1);"><div style="font-size:11px;color:rgba(255,255,255,0.7);">MARKET SESSION</div><div style="font-size:16px;font-weight:700;color:#fff;margin:4px 0;">{session['session']}</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">{session['desc']}</div></div>""", unsafe_allow_html=True)
     if session['next_open'] and session['countdown'] > 0:
@@ -501,8 +504,9 @@ with st.sidebar:
                          help="Default 5 (bukan 4) - skor 4 net rugi setelah fee di backtest out-of-sample.")
     s = st.number_input("Skor maks. SELL", value=-2); ss = st.number_input("Skor maks. STRONG SELL", value=-4)
     st.divider()
-    n_scan = st.select_slider("Jumlah saham dipindai", options=[50, 100, 200, 400, 615, 962], value=400,
-                               help="Default 400 (bukan 200) - sejak universe diperluas ke 962 saham resmi "
+    n_scan = st.select_slider("Jumlah saham dipindai", options=[50, 100, 200, 400, 615, 962], value=962,
+                               help="Default 962 = seluruh saham tercatat (permintaan user 2026-12-11, supaya "
+                                    "saham seperti JARR/TEBE yang di luar 400 pertama tidak terlewat). Dulu 400 (bukan 200) - sejak universe diperluas ke 962 saham resmi "
                                     "BEI, proporsi saham tidak likuid (SKIP ILIKUID) ikut naik, jadi sample "
                                     "200 saham alfabetis pertama kadang terlalu kecil utk konsisten dapat "
                                     "kandidat Swing Trade. 962 = seluruh saham tercatat di IDX. Makin "
@@ -515,10 +519,11 @@ with st.sidebar:
     refresh = st.button("🔄 Refresh Data Live", use_container_width=True, type="primary")
     st.divider()
     st.subheader("🌐 Kondisi Pasar (IHSG)")
-    filter_market = st.checkbox("Sembunyikan kandidat Swing saat IHSG Bearish", value=True,
-                                 help="Default AKTIF - divalidasi lewat backtest: sistem breakout Swing ini "
-                                      "net rugi di pasar sideways/bearish, net profit konsisten kalau cuma "
-                                      "aktif saat IHSG di atas MA50.")
+    # WAJIB, tidak bisa dimatikan lagi (2026-12-11, user minta Kandidat disempurnakan): uji 891
+    # saham 2015-2026 menunjukkan kandidat saat IHSG di bawah MA50 rata-rata rugi -0,92% per
+    # transaksi (selang 95% -1,73..-0,15). Aturan baru: IHSG harus di atas MA50 DAN MA200.
+    filter_market = True
+    st.caption("Kandidat Swing hanya tampil saat IHSG di atas MA50 dan MA200 (aturan wajib, hasil uji historis).")
     # Bug nyata dari laporan user: setelah filter Minervini (posisi 52-minggu) diterapkan
     # sbg default aktif, di hari tertentu kandidat yang lolos jadi SANGAT sedikit (4 lolos
     # RR/regime, cuma 1 yang lolos Minervini juga) - meski rata-rata 3 tahun filter ini
@@ -635,6 +640,9 @@ st.caption(f"Terakhir refresh: {datetime.now().strftime('%d %b %Y, %H:%M')} · {
 if regime["status"] == "BEARISH": st.error(f"📉 IHSG BEARISH (Close {regime['close']:,.0f} < MA50 {regime['ma']:,.0f})")
 elif regime["status"] == "BULLISH": st.success(f"📈 IHSG BULLISH (Close {regime['close']:,.0f} > MA50 {regime['ma']:,.0f})")
 elif regime["status"] == "UNKNOWN" and filter_market: st.warning("⚠️ Regime IHSG tidak terhitung (data kurang) - kandidat Swing disembunyikan (safe default, sama seperti BEARISH).")
+if regime_k["status"] == "BEARISH":
+    st.warning(f"🚦 Kandidat Swing disembunyikan: IHSG {regime_k['close']:,.0f} belum di atas MA50 ({regime_k['ma']:,.0f}) "
+               f"dan MA200 ({regime_k['ma200']:,.0f}). Hasil uji historis: kandidat saat pasar lemah rata-rata merugi.")
 # Index utama (IHSG/LQ45/JII) - IDX30 & SRI-KEHATI tidak dimasukkan krn tidak ada data
 # gratis dari Yahoo Finance utk keduanya (sudah dicoba beberapa simbol, lihat screener.py).
 idx_snapshot = fetch_index_snapshot(ihsg_hist)
@@ -650,7 +658,7 @@ if idx_snapshot:
 # sinyal BUY tanpa Entry/SL/Target, membingungkan. Disamakan jadi 1 kondisi yg SAMA
 # PERSIS dgn build_trade_candidates(): market_ok = TRUE hanya kalau filter dimatikan
 # ATAU status benar2 BULLISH.
-market_ok = (not filter_market) or (regime["status"] == "BULLISH")
+market_ok = regime_k["status"] == "BULLISH"   # 2026-12-11: regime Kandidat = IHSG > MA50 dan MA200
 
 # Total Equity terbaru (kalau ada snapshot) - dipakai utk hitung Lot Auto-BUY berbasis risiko
 # (risk_pct_per_trade% dari modal / jarak Entry-SL), bukan lagi angka tetap 10 lot utk semua
@@ -676,7 +684,7 @@ if gj.is_configured():
 # - open_positions_from_candidates() akan tetap ambil cuma sebanyak max_posisi_per_hari
 # TERATAS (sudah diurutkan RR/VCP/Score) dari daftar yang lebih panjang ini.
 cands_swing_all = build_trade_candidates(table, price_data, int(donchian_lb), min_rr_swing, top_n=int(jumlah_kandidat_tampil),
-                                          require_bullish_regime=filter_market, regime_status=regime["status"],
+                                          require_bullish_regime=True, regime_status=regime_k["status"],
                                           total_equity=total_equity_now,
                                           risk_pct=risk_pct_per_trade,
                                           require_minervini_position=filter_minervini)
@@ -775,7 +783,7 @@ t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kal
 with t_kandidat:
     picks = table[table["Signal"].isin(["STRONG BUY", "BUY"])].copy()
     if not market_ok:
-        alasan_regime = "IHSG Bearish" if regime["status"] == "BEARISH" else "regime IHSG tidak terhitung"
+        alasan_regime = "IHSG di bawah MA50/MA200" if regime_k["status"] == "BEARISH" else "regime IHSG tidak terhitung"
         st.info(f"🚦 Kandidat BUY disembunyikan sementara karena {alasan_regime}.")
         picks = picks.iloc[0:0]
     if not picks.empty:
@@ -798,7 +806,7 @@ with t_kandidat:
             # apa pun. TIDAK PERLU digabung ulang - `picks` SUDAH punya nilai yang identik
             # langsung dari `table` (build_trade_candidates() sendiri MEMBACA nilai ini dari
             # `table` yang sama, jadi nilainya pasti sama, redundan kalau digabung lagi).
-            kolom_merge = ["Kode", "Tipe", "RR", "Entry", "Target", "Stop Loss", "Risiko %", "Hari Likuid (20h)"]
+            kolom_merge = ["Kode", "Tipe", "RR", "Entry", "Target", "Target 1R", "Stop Loss", "Risiko %", "Hari Likuid (20h)"]
             picks = picks.merge(cands_valid[kolom_merge], on="Kode", how="inner")
         else:
             picks = picks.iloc[0:0]
@@ -861,7 +869,7 @@ with t_kandidat:
         kolom_sl_ref = f"SL {sl_ref_pct:g}%"
         if "Entry" in show.columns:
             show[kolom_sl_ref] = (picks["Entry"] * (1 - sl_ref_pct / 100))
-        for col in ["RR", "Entry", "Target", "Stop Loss", kolom_sl_ref]:
+        for col in ["RR", "Entry", "Target", "Target 1R", "Stop Loss", kolom_sl_ref]:
             if col in show.columns:
                 if col == "RR":
                     show[col] = show[col].map(lambda x: f"{x:.2f}x" if pd.notnull(x) and x > 0 else "-")
@@ -870,7 +878,7 @@ with t_kandidat:
         # "Tipe" (selalu sama) & "Harga" (= Entry dibulatkan) tidak ditampilkan - redundan.
         kolom_tampil = [
             "Kode", "Nama", "Signal", "Score",
-            "RR", "Risiko %", "Entry", "Tanggal Harga", "Target", "Stop Loss", kolom_sl_ref,
+            "RR", "Risiko %", "Entry", "Tanggal Harga", "Target", "Target 1R", "Stop Loss", kolom_sl_ref,
             "Rekomendasi", "Confidence", "Quality", "Quality Score", "Trend", "Smart Money", "Momentum",
             "Perubahan %", "Naik dari Open %", "Volume Ratio", "Value Traded (Rp)", "Hari Likuid (20h)", "Status Breakout",
             # Momentum 5 Hari dipindah ke PALING AKHIR (saran user) - relatif jarang
@@ -1175,11 +1183,30 @@ with t_semua:
     view_display["Perubahan %"] = (view_display["Perubahan %"] * 100).map(lambda x: f"{x:+.2f}%")
     view_display["Value Traded (Rp)"] = view_display["Value Traded (Rp)"].map(lambda x: f"Rp{x/1e9:,.1f} M")
     view_display["Volume Ratio"] = view_display["Volume Ratio"].map(lambda x: f"{x:.1f}x")
-    kolom_tampil2 = ["Kode", "Nama", "Signal", "Score", "Quality", "Quality Score", "Trend", "Smart Money", "Momentum", "Harga", "Tanggal Harga", "Perubahan %", "Volume Ratio", "Value Traded (Rp)", "Status Breakout", "Layak Likuiditas"]
+    # Level harga untuk SEMUA sinyal BUY/STRONG BUY (2026-12-11, permintaan user: "tidak ada harga
+    # beli, jual, SL"). Rumus sama dgn Kandidat; kolom Status menjelaskan lolos atau alasan gagal.
+    level_semua = level_sinyal(table, price_data, int(donchian_lb), min_rr_swing, regime_status=regime_k["status"],
+                               require_minervini_position=filter_minervini)
+    if not level_semua.empty:
+        lv = level_semua.drop(columns=["Lolos"]).copy()
+        for kol in ["Entry", "Stop Loss", "Target 1R", "Target"]:
+            lv[kol] = lv[kol].map(lambda x: f"Rp{x:,.0f}" if pd.notnull(x) and x > 0 else "-")
+        lv["RR"] = lv["RR"].map(lambda x: f"{x:.2f}x" if pd.notnull(x) else "-")
+        lv["Risiko %"] = lv["Risiko %"].map(lambda x: f"{x:.1f}%" if pd.notnull(x) else "-")
+        view_display = view_display.merge(lv, on="Kode", how="left")
+        for kol in ["Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %", "Status Kandidat"]:
+            view_display[kol] = view_display[kol].fillna("-")
+    kolom_tampil2 = ["Kode", "Nama", "Signal", "Score", "Status Kandidat", "Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %",
+                     "Quality", "Quality Score", "Trend", "Smart Money", "Momentum", "Harga", "Tanggal Harga", "Perubahan %", "Volume Ratio", "Value Traded (Rp)", "Status Breakout", "Layak Likuiditas"]
     kolom_tampil2.insert(2, "Sektor")
     kolom_tampil2 = [col for col in kolom_tampil2 if col in view_display.columns]
     dataframe_with_chart(view_display[kolom_tampil2], kode_col="Kode", height=520, key="df_semua")
     st.caption(f"Menampilkan {len(view)} dari {len(table)} saham")
+    st.caption("💡 Entry / Stop Loss / Target ditampilkan untuk SEMUA sinyal BUY dan STRONG BUY dengan rumus yang sama seperti tab Kandidat "
+               "(Entry = harga sekarang, SL = paling ketat dari Donchian Low / MA20 / -10%, Target 1R = Entry + 1x risiko, Target = proyeksi lebar channel). "
+               "**Hanya baris ✅ yang lolos saringan hasil uji historis.** Sinyal tanpa saringan rata-rata tidak lebih baik dari saham acak "
+               "(swing bersih sekitar -0,75% per transaksi, sedangkan yang lolos saringan baru sekitar +3,5%), jadi level pada baris ❌ / ⏸ hanya referensi, "
+               "bukan sinyal beli. Hasil uji historis, bukan saran investasi.")
     st.download_button("⬇️ Download Excel", to_excel_bytes(view_display[kolom_tampil2]), file_name=f"semua_saham_{datetime.now().strftime('%Y%m%d')}.xlsx", mime=XLSX_MIME)
 
     # ------------------------------------------------------------------------
