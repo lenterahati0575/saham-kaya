@@ -1838,6 +1838,55 @@ def market_regime(ihsg_df: pd.DataFrame, ma_period: int = 50) -> dict:
     return {"status": status, "close": close, "ma": ma}
 
 
+def build_pantauan(price_data: dict, min_value_traded: float = 3_000_000_000, vol20_min: float = 0.04,
+                   max_naik_hari_pct: float = 5.0, harga_min: float = 50.0) -> pd.DataFrame:
+    """Daftar PANTAUAN: saham likuid yang BERSIFAT liar (volatilitas harian 20 hari >= 4%) dan belum naik
+    >= 5% hari ini. BUKAN sinyal beli.
+
+    Dibuat 2026-12-16 (user: sinyal baru muncul setelah harga naik 10%; ingin saham yang berpotensi naik
+    SEBELUM meledak). Uji historis 370.970 hari-saham likuid 2015-2026 (README > "Pantauan"):
+    saham dengan volatilitas 20h >= 4% punya peluang ada close >= +10% dalam 5 hari ke depan 19% vs 8,7%
+    dasar (2,2x; konsisten 12 dari 12 tahun), TETAPI rata-rata hasil 5 hari setelah biaya tetap negatif
+    (sekitar -1,2%). Pola harga (close naik berturut-turut, volume naik, menyempit) TIDAK memprediksi.
+    Jadi daftar ini hanya untuk dipantau; masuk tetap lewat Kandidat.
+    Saringan sama dgn uji: harga >= Rp50, nilai transaksi median 60 hari >= min_value_traded, tidak ada
+    lonjakan > +50% / penurunan > -40% dalam 30 hari (artefak data: split belum disesuaikan), butuh >= 61 bar.
+    Kolom: Kode, Harga, Naik Hari Ini %, Volatilitas 20h %, Hari >=+10% (20h), Hari >=+10% (60h), Return 20h %,
+    Nilai Transaksi 60h (Rp M), Chart. Urut: volatilitas terbesar dulu."""
+    rows = []
+    for kode, df in price_data.items():
+        if df is None or len(df) < 61 or "Close" not in df.columns or "Volume" not in df.columns:
+            continue
+        close = df["Close"].astype(float)
+        c = float(close.iloc[-1])
+        if not np.isfinite(c) or c < harga_min:
+            continue
+        ret = close.pct_change(fill_method=None)
+        if (ret.tail(30) > 0.5).any() or (ret.tail(30) < -0.4).any():
+            continue
+        nilai = float((close * df["Volume"].astype(float)).tail(60).median())
+        if not np.isfinite(nilai) or nilai < min_value_traded:
+            continue
+        r20 = ret.tail(20)
+        if r20.notna().sum() < 15:
+            continue
+        vol20 = float(r20.std())
+        naik = float(ret.iloc[-1]) if pd.notna(ret.iloc[-1]) else np.nan
+        if not np.isfinite(vol20) or not np.isfinite(naik) or vol20 < vol20_min or naik * 100 >= max_naik_hari_pct:
+            continue
+        rows.append({
+            "Kode": kode, "Harga": c, "Naik Hari Ini %": round(naik * 100, 1), "Volatilitas 20h %": round(vol20 * 100, 1),
+            "Hari >=+10% (20h)": int((r20 >= 0.10).sum()), "Hari >=+10% (60h)": int((ret.tail(60) >= 0.10).sum()),
+            "Return 20h %": round((c / float(close.iloc[-21]) - 1) * 100, 1), "Nilai Transaksi 60h (Rp M)": round(nilai / 1e9, 1),
+            "Chart": tradingview_url(kode),
+        })
+    cols = ["Kode", "Harga", "Naik Hari Ini %", "Volatilitas 20h %", "Hari >=+10% (20h)", "Hari >=+10% (60h)", "Return 20h %",
+            "Nilai Transaksi 60h (Rp M)", "Chart"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    return pd.DataFrame(rows)[cols].sort_values("Volatilitas 20h %", ascending=False).reset_index(drop=True)
+
+
 def market_regime_kandidat(ihsg_df: pd.DataFrame) -> dict:
     """Regime untuk Kandidat Swing: BULLISH hanya kalau IHSG di atas MA50 DAN MA200.
     Diuji 2026-12-11 (README > "Penyempurnaan Kandidat 2026-12-11"): kandidat saat IHSG di bawah

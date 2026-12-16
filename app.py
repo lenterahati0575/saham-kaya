@@ -10,7 +10,7 @@ WIB = ZoneInfo("Asia/Jakarta")
 import math
 import numpy as np
 from screener import (DEFAULT_PARAMS, load_ticker_universe, get_price_history_with_report, build_screener_table,
-                      build_trade_candidates, level_sinyal, build_v_shape_candidates,
+                      build_trade_candidates, level_sinyal, build_pantauan, build_v_shape_candidates,
                       fetch_ihsg_history, market_regime, market_regime_kandidat, _donchian_levels, fetch_index_snapshot, ihsg_seasonality,
                       detect_open_ihsg_gaps, ihsg_gap_fill_stats, fetch_fundamental_snapshot,
                       build_rebound_berkualitas, arb_limit_pct, tambah_fundamental_arb,
@@ -456,7 +456,7 @@ with st.sidebar:
     # filesystem saat runtime) supaya bisa dipastikan 100% apakah app benar2 menjalankan
     # kode ini atau bukan, tanpa tebak-tebakan lagi lain kali ada laporan serupa - UPDATE
     # string ini setiap kali push signifikan.
-    st.caption("🔖 Versi kode: 2026-12-16b-target-1.5R")
+    st.caption("🔖 Versi kode: 2026-12-16c-pantauan")
     session = get_market_session()
     st.markdown(f"""<div style="background:{session['color']};border-radius:10px;padding:12px;margin-bottom:12px;text-align:center;border:1px solid rgba(255,255,255,0.1);"><div style="font-size:11px;color:rgba(255,255,255,0.7);">MARKET SESSION</div><div style="font-size:16px;font-weight:700;color:#fff;margin:4px 0;">{session['session']}</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">{session['desc']}</div></div>""", unsafe_allow_html=True)
     if session['next_open'] and session['countdown'] > 0:
@@ -766,8 +766,8 @@ with exp_col2:
 # placeholder palsu spt BrokerAPI - beda kasus) siapa tahu berguna lagi nanti; data yang
 # SUDAH terlanjur tersimpan di Google Sheets TIDAK dihapus (bukan kewenangan/akses sesi
 # ini - hapus manual sendiri di sheet-nya kalau mau).
-t_kandidat, t_openlow, t_gap, t_semua, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_tutorial = st.tabs([
-    "🏆 Kandidat", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
+t_kandidat, t_openlow, t_gap, t_semua, t_pantauan, t_grafik, t_real, t_equity, t_perf, t_kalk, t_fundamental, t_invest, t_ihsg, t_corr, t_astro, t_tutorial = st.tabs([
+    "🏆 Kandidat", "🕯️ Open=Low", "📊 Gap Up/Down", "📋 Semua", "🔭 Pantauan", "📉 Grafik", "💼 Jurnal Real", "💰 Equity", "🚀 Performance",
     "🧮 Kalkulator", "📊 Fundamental", "🏛️ Value Invest", "📊 IHSG Analysis", "🔗 Correlation", "🌙 Astronacci", "📚 Tutorial"
 ])
 # Tab "Open=Low" & "Gap Up/Down" SETARA dgn "Kandidat" (bukan sub-menu tersembunyi di
@@ -1262,6 +1262,33 @@ with t_semua:
         st.caption("⚠️ Lonjakan volume BUKAN sinyal beli/jual otomatis - ini cuma penyaring awal "
                    "(saham yang lagi 'ramai'), belum divalidasi sbg strategi trading tersendiri. "
                    "Cek Score/Signal/Rekomendasi di tabel utama sebelum memutuskan.")
+
+# ============================================================================
+# TAB: PANTAUAN (saham liar yang belum naik - BUKAN sinyal beli)
+# ============================================================================
+with t_pantauan:
+    st.warning("🔭 **Daftar PANTAUAN, bukan sinyal beli.** Saham di sini sifatnya liar sehingga peluang naik 10% atau lebih dalam 5 hari ke depan "
+               "sekitar **19%, dua kali lipat saham biasa (8,7%)**. Tetapi rata-rata hasilnya setelah biaya tetap **negatif sekitar -1,2%** karena "
+               "yang tidak meledak banyak yang turun atau diam. Pola harga (close naik berturut-turut, volume naik, menyempit) **tidak terbukti** "
+               "memprediksi ledakan. Gunakan untuk memantau; masuk hanya kalau saham itu lolos tab Kandidat. "
+               "*Hasil uji historis 2015-2026 pada 370.970 hari-saham likuid, bukan saran investasi.*")
+    pantau = build_pantauan(price_data, min_value_traded=params["min_value_traded"])
+    if pantau.empty:
+        st.info("Tidak ada saham yang memenuhi syarat pantauan saat ini.")
+    else:
+        pantau = pantau.merge(table[["Kode", "Signal"]], on="Kode", how="left")
+        pantau["Status"] = pantau["Signal"].map(lambda x: "✅ Ada sinyal BUY (cek tab Kandidat)" if x in ("BUY", "STRONG BUY") else "👀 Pantau")
+        pantau = pantau.drop(columns=["Signal"])
+        st.caption(f"{len(pantau)} saham: volatilitas harian 20 hari >= 4%, nilai transaksi median 60 hari >= Rp{params['min_value_traded']/1e9:g} M, harga >= Rp50, "
+                   "belum naik >= 5% hari ini. Urutan = volatilitas terbesar dulu, **bukan peringkat peluang** (belum terbukti lebih besar peluangnya).")
+        tampil_p = pantau.copy()
+        tampil_p["Harga"] = tampil_p["Harga"].map(lambda x: f"Rp{x:,.0f}")
+        for kol in ["Naik Hari Ini %", "Volatilitas 20h %", "Return 20h %"]:
+            tampil_p[kol] = tampil_p[kol].map(lambda x: f"{x:+.1f}%" if kol != "Volatilitas 20h %" else f"{x:.1f}%")
+        tampil_p["Nilai Transaksi 60h (Rp M)"] = tampil_p["Nilai Transaksi 60h (Rp M)"].map(lambda x: f"Rp{x:,.1f} M")
+        kolom_p = ["Kode", "Status", "Harga", "Naik Hari Ini %", "Volatilitas 20h %", "Hari >=+10% (20h)", "Hari >=+10% (60h)", "Return 20h %", "Nilai Transaksi 60h (Rp M)"]
+        dataframe_with_chart(tampil_p[kolom_p], height=460, key="df_pantauan")
+        st.download_button("⬇️ Download Excel", to_excel_bytes(pantau.drop(columns=["Chart"])), file_name=f"pantauan_{datetime.now().strftime('%Y%m%d')}.xlsx", mime=XLSX_MIME, key="dl_pantauan")
 
 # ============================================================================
 # TAB 3: GRAFIK SAHAM

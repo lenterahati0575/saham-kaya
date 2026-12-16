@@ -15,7 +15,7 @@ from screener import (DEFAULT_PARAMS, compute_metrics, market_regime, market_reg
                       _hitung_hari_likuid,
                       build_v_shape_candidates, arb_limit_pct, lot_maks_arb, build_rebound_berkualitas, tambah_fundamental_arb,
                       keadaan_ihsg_crash, rencana_crash, build_crash_blue_chips, build_saham_tahan_banting,
-                      status_pivot_low, tanggal_siklus)
+                      status_pivot_low, tanggal_siklus, build_pantauan)
 
 
 def _flat_ohlcv(n: int, price: float = 1000.0, volume: float = 2_000_000.0) -> pd.DataFrame:
@@ -1339,3 +1339,44 @@ class TestLevelSinyal:
         assert bool(mati.iloc[0]["Lolos"]) and "IHSG di bawah MA50/MA200" in mati.iloc[0]["Status Kandidat"]
         cand = build_trade_candidates(table, price_data, 20, 1.5, top_n=10, require_bullish_regime=False, regime_status="BEARISH")
         assert not cand.empty
+
+
+class TestPantauan:
+    """build_pantauan (2026-12-16): saham likuid yang liar (vol20 >= 4%) dan belum naik >= 5% hari ini."""
+
+    @staticmethod
+    def _liar(n=80, harga=1000.0, amp=0.05, volume=5_000_000.0, naik_akhir=0.0):
+        idx = pd.date_range("2025-01-01", periods=n, freq="B")
+        r = np.where(np.arange(n) % 2 == 0, amp, -amp)           # bolak-balik +-amp -> std harian ~ amp
+        r[-1] = naik_akhir
+        close = harga * np.cumprod(1 + r)
+        return pd.DataFrame({"Open": close, "High": close, "Low": close, "Close": close, "Volume": volume}, index=idx)
+
+    def test_saham_liar_masuk_dan_kolom_lengkap(self):
+        out = build_pantauan({"AAA": self._liar()})
+        assert list(out["Kode"]) == ["AAA"]
+        assert out.iloc[0]["Volatilitas 20h %"] >= 4.0
+        for kol in ["Harga", "Naik Hari Ini %", "Hari >=+10% (20h)", "Hari >=+10% (60h)", "Return 20h %", "Nilai Transaksi 60h (Rp M)", "Chart"]:
+            assert kol in out.columns
+
+    def test_tenang_tidak_masuk(self):
+        assert build_pantauan({"TENANG": self._liar(amp=0.01)}).empty
+
+    def test_sudah_naik_5_persen_hari_ini_tidak_masuk(self):
+        assert build_pantauan({"NAIK": self._liar(naik_akhir=0.06)}).empty
+        assert not build_pantauan({"NAIK": self._liar(naik_akhir=0.04)}).empty
+
+    def test_tidak_likuid_dan_harga_murah_tidak_masuk(self):
+        assert build_pantauan({"SEPI": self._liar(volume=1_000.0)}).empty
+        assert build_pantauan({"MURAH": self._liar(harga=20.0)}).empty
+
+    def test_artefak_data_lonjakan_besar_30_hari_dibuang(self):
+        df = self._liar()
+        df.loc[df.index[-10:], "Close"] = df["Close"].iloc[-10:].values * 2.0      # lompatan +100% = split belum disesuaikan
+        assert not build_pantauan({"NORMAL": self._liar()}).empty
+        assert build_pantauan({"SPLIT": df}).empty
+
+    def test_data_pendek_atau_kosong_aman_dan_urut_volatilitas(self):
+        assert build_pantauan({"PENDEK": self._liar(n=30), "NONE": None}).empty
+        out = build_pantauan({"A": self._liar(amp=0.05), "B": self._liar(amp=0.08)})
+        assert list(out["Kode"]) == ["B", "A"]
