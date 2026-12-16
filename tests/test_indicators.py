@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from indicators import moving_averages_panel, technical_indicators_panel, _rsi, find_swing_points
+from indicators import moving_averages_panel, technical_indicators_panel, _rsi, find_swing_points, overall_summary
 
 
 def _trending_ohlc(n=250, start=1000, step=2):
@@ -59,6 +59,28 @@ class TestTechnicalIndicatorsPanel:
             assert bukti[nama].startswith("✗")
         macd_value = table.loc[table["Indikator"] == "MACD(12,26)", "Value"].iloc[0]
         assert "signal" in macd_value and macd_value.endswith(")")
+
+
+class TestOverallSummary:
+    """Badge Summary (2026-12-17): selisih satu suara tidak boleh membalik verdict."""
+
+    @staticmethod
+    def _s(mb, ms, tb, tn, ts):
+        return {"buy": mb, "sell": ms}, {"buy": tb, "neutral": tn, "sell": ts}
+
+    def test_kasus_film_selisih_satu_suara_jadi_neutral(self):
+        ma, ti = self._s(6, 6, 2, 3, 3)          # MA Neutral 6-6, TI Neutral 2-3-3 -> total Buy 8 vs Sell 9 dari 20
+        assert overall_summary(ma, ti) == "Neutral"
+
+    def test_selisih_dua_suara_dari_20_sudah_arah(self):
+        assert overall_summary(*self._s(6, 6, 3, 3, 2)) == "Neutral"      # 9 vs 8: selisih satu suara
+        assert overall_summary(*self._s(6, 6, 4, 2, 2)) == "Buy"          # 10 vs 8: selisih dua suara
+        assert overall_summary(*self._s(6, 6, 2, 2, 4)) == "Sell"         # 8 vs 10 dari 20
+
+    def test_mayoritas_jelas_dan_data_kosong(self):
+        assert overall_summary(*self._s(12, 0, 6, 1, 1)) == "Buy"
+        assert overall_summary(*self._s(0, 12, 1, 1, 6)) == "Sell"
+        assert overall_summary({"buy": 0, "sell": 0}, {"buy": 0, "neutral": 0, "sell": 0}) == "Neutral"
 
 
 class TestSwingPoints:

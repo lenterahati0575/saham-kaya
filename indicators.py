@@ -217,13 +217,25 @@ def technical_indicators_panel(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return table, summary
 
 
+SUMMARY_AMBANG = 0.1
+
+
 def overall_summary(ma_summary: dict, ti_summary: dict) -> str:
-    """Verdict gabungan Buy/Sell/Neutral dari MA + Technical Indicators (mirip badge 'Summary' di gambar)."""
+    """Verdict gabungan Buy/Sell/Neutral dari MA + Technical Indicators (badge 'Summary').
+
+    Diperbaiki 2026-12-17 (user: FILM Summary 'Sell' padahal Moving Averages Neutral 6-6 dan Technical Indicators
+    Neutral 2-3-3). Penyebab: aturan lama hanya membandingkan jumlah Buy vs Sell (8 vs 9 = selisih SATU suara dari 20)
+    dan mengabaikan Neutral. Sekarang pakai skor bersih = (Buy - Sell) / seluruh suara (Neutral ikut menjadi penyebut),
+    dan hanya Buy bila >= +0,1, Sell bila <= -0,1, selain itu Neutral (selisih minimal 2 suara dari 20)."""
     buy = ma_summary["buy"] + ti_summary["buy"]
     sell = ma_summary["sell"] + ti_summary["sell"]
-    if buy > sell:
+    total = ma_summary["buy"] + ma_summary["sell"] + ti_summary["buy"] + ti_summary["sell"] + ti_summary["neutral"]
+    if total == 0:
+        return "Neutral"
+    net = (buy - sell) / total
+    if net >= SUMMARY_AMBANG - 1e-9:
         return "Buy"
-    elif sell > buy:
+    if net <= -SUMMARY_AMBANG + 1e-9:
         return "Sell"
     return "Neutral"
 
