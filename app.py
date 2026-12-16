@@ -456,7 +456,7 @@ with st.sidebar:
     # filesystem saat runtime) supaya bisa dipastikan 100% apakah app benar2 menjalankan
     # kode ini atau bukan, tanpa tebak-tebakan lagi lain kali ada laporan serupa - UPDATE
     # string ini setiap kali push signifikan.
-    st.caption("🔖 Versi kode: 2026-12-16c-pantauan")
+    st.caption("🔖 Versi kode: 2026-12-17-bukti-idx")
     session = get_market_session()
     st.markdown(f"""<div style="background:{session['color']};border-radius:10px;padding:12px;margin-bottom:12px;text-align:center;border:1px solid rgba(255,255,255,0.1);"><div style="font-size:11px;color:rgba(255,255,255,0.7);">MARKET SESSION</div><div style="font-size:16px;font-weight:700;color:#fff;margin:4px 0;">{session['session']}</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">{session['desc']}</div></div>""", unsafe_allow_html=True)
     if session['next_open'] and session['countdown'] > 0:
@@ -1364,6 +1364,14 @@ with t_grafik:
             with tcol:
                 st.markdown("**Technical Indicators**")
                 st.dataframe(_style_table(ti_table, ["Action"], _color_action), use_container_width=True, hide_index=True, height=340)
+                st.caption("ℹ️ **Bukti IDX** = uji 387.922 hari-saham likuid 2015-2026: selisih rata-rata return 5 hari ke depan antara Action Buy dan Sell (sebelum biaya). "
+                           "**✓ searah**: Buy rata-rata lebih baik dari Sell (RSI +0,89, ADX +0,58, UO +0,48, MACD +0,40 poin; positif 9-11 dari 12 tahun). "
+                           "**✗ terbalik**: STOCH, STOCHRSI, CCI, Williams %R memakai aturan konvensi (overbought = Sell) yang di IDX berlawanan (Buy minus Sell -0,6 s.d. -1,1 poin; "
+                           "Buy lebih baik hanya 1 dari 12 tahun): saham overbought rata-rata justru lanjut naik, jadi abaikan Sell dari keempatnya. "
+                           "Aturan dibalik (overbought = Buy) memang lebih baik dari rata-rata (+0,4 s.d. +0,7 poin) tetapi tetap rata-rata rugi setelah biaya untuk tahan 5 hari "
+                           "(-0,2% s.d. -0,5%), jadi **bukan sinyal beli berdiri sendiri**. Value MACD = garis MACD; Buy bila di atas garis signal (angkanya di kurung). "
+                           "Ringkasan Buy/Sell panel ini tidak informatif (Buy minus Sell -0,35 poin, tidak signifikan). Untuk keputusan masuk pakai tab Kandidat. "
+                           "*Hasil uji historis, bukan saran investasi.*")
         else:
             st.info("Panel MA/Technical Indicators butuh minimal 50 hari data historis (saat ini baru tersedia sebagian) - akan lengkap otomatis saat data historis bertambah.")
         st.markdown("**Swing High/Low Terakhir**")

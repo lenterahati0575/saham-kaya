@@ -49,6 +49,17 @@ class TestTechnicalIndicatorsPanel:
         assert len(table) == 8  # RSI, STOCH, STOCHRSI, MACD, ADX, CCI, UO, Williams%R
         assert summary["overall"] in ("Buy", "Sell", "Neutral")
 
+    def test_kolom_bukti_idx_dan_macd_menampilkan_signal(self):
+        table, _ = technical_indicators_panel(_trending_ohlc(n=100, step=2))
+        assert list(table.columns) == ["Indikator", "Value", "Action", "Bukti IDX"]
+        bukti = dict(zip(table["Indikator"], table["Bukti IDX"]))
+        for nama in ["RSI(14)", "MACD(12,26)", "ADX(14)", "UO"]:
+            assert bukti[nama].startswith("✓")
+        for nama in ["STOCH(9,6)", "STOCHRSI(14)", "CCI(14)", "William's %R"]:
+            assert bukti[nama].startswith("✗")
+        macd_value = table.loc[table["Indikator"] == "MACD(12,26)", "Value"].iloc[0]
+        assert "signal" in macd_value and macd_value.endswith(")")
+
 
 class TestSwingPoints:
     def test_deteksi_swing_pada_pola_zigzag(self):

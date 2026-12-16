@@ -141,6 +141,21 @@ def _williams_r(df: pd.DataFrame, period=14):
     return wr.fillna(-50)
 
 
+# Bukti IDX per indikator (2026-12-17): uji 387.922 hari-saham likuid (nilai transaksi >= Rp3 M) 2015-2026, selisih rata-rata
+# return 5 hari ke depan antara Action Buy dan Sell, sebelum biaya (README > "Panel Technical Indicators diuji").
+# "searah" = Buy rata-rata lebih baik dari Sell; "terbalik" = aturan konvensi (overbought=Sell, oversold=Buy) justru berlawanan di IDX.
+BUKTI_IDX = {
+    "RSI(14)": "✓ searah data",
+    "STOCH(9,6)": "✗ terbalik di IDX",
+    "STOCHRSI(14)": "✗ terbalik di IDX",
+    "MACD(12,26)": "✓ searah data",
+    "ADX(14)": "✓ searah data",
+    "CCI(14)": "✗ terbalik di IDX",
+    "UO": "✓ searah data",
+    "William's %R": "✗ terbalik di IDX",
+}
+
+
 def technical_indicators_panel(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Return (tabel indikator, summary count) - format meniru RSI/STOCH/STOCHRSI/MACD/ADX/CCI/UO/Williams%R."""
     df = _clean_ohlc(df)
@@ -163,7 +178,7 @@ def technical_indicators_panel(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     macd_line, signal_line = _macd(close)
     macd_v = float(macd_line.iloc[-1])
     macd_verdict = "Buy" if macd_line.iloc[-1] > signal_line.iloc[-1] else "Sell"
-    rows.append(("MACD(12,26)", f"{macd_v:.2f}", macd_verdict))
+    rows.append(("MACD(12,26)", f"{macd_v:.2f} (signal {float(signal_line.iloc[-1]):.2f})", macd_verdict))
 
     adx_v, plus_di, minus_di = _adx(df)
     adx_last = float(adx_v.iloc[-1])
@@ -188,6 +203,7 @@ def technical_indicators_panel(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     rows.append(("William's %R", f"{wr_v:.2f}", wr_verdict))
 
     table = pd.DataFrame(rows, columns=["Indikator", "Value", "Action"])
+    table["Bukti IDX"] = table["Indikator"].map(BUKTI_IDX)
     buy_n = int((table["Action"] == "Buy").sum())
     sell_n = int((table["Action"] == "Sell").sum())
     neutral_n = int((table["Action"] == "Neutral").sum())
