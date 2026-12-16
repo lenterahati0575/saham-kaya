@@ -1321,7 +1321,9 @@ with t_grafik:
             for _, sp in swing_recent.iterrows():
                 color = "#22c55e" if sp["Label"] in ("HH", "HL") else "#ef4444"
                 fig.add_annotation(x=sp["Tanggal"], y=sp["Harga"], text=sp["Label"], showarrow=True, arrowhead=1, arrowcolor=color, font=dict(color=color, size=10), ay=-25 if sp["Tipe"] == "H" else 25)
-            fig.update_layout(height=520, template="plotly_dark", xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=30, b=10), title=f"{pilih} — {row['Nama']}", legend=dict(orientation="h", yanchor="bottom", y=1.02))
+            fig.update_layout(height=520, template="plotly_dark", xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=75, b=10),
+                              title=dict(text=f"{pilih} — {row['Nama']}", x=0.01, xanchor="left", y=0.97, yanchor="top"),
+                              legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0))   # judul di atas, legenda tepat di atas plot (2026-12-17: judul menimpa legenda MA)
             st.plotly_chart(fig, use_container_width=True)
         cols = st.columns(4)
         cols[0].metric("Harga", f"Rp{row['Harga']:,.0f}", f"{row['Perubahan %']*100:+.2f}%")
