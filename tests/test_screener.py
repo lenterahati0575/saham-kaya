@@ -1228,6 +1228,8 @@ class TestPenyempurnaanKandidat20261211:
         r = out.iloc[0]
         assert r["Target 1R"] == pytest.approx(r["Entry"] + (r["Entry"] - r["Stop Loss"]), abs=1.0)
         assert r["Entry"] < r["Target 1R"] < r["Target"]
+        assert r["Target 1.5R"] == pytest.approx(r["Entry"] + 1.5 * (r["Entry"] - r["Stop Loss"]), abs=1.0)
+        assert r["Target 1R"] < r["Target 1.5R"] <= r["Target"] + 1.0     # RR>=1,5 ke Target menjamin Target >= 1.5R
 
     def test_bukan_breakout_dibuang_default_dan_lolos_kalau_dimatikan(self):
         table, price_data, _ = self._fixture(status="NETRAL")
@@ -1276,7 +1278,7 @@ class TestLevelSinyal:
         lv = level_sinyal(table, price_data, 20, 1.5, regime_status="BULLISH")
         cand = build_trade_candidates(table, price_data, 20, 1.5, top_n=10)
         assert len(lv) == 1 and bool(lv.iloc[0]["Lolos"]) and lv.iloc[0]["Status Kandidat"].startswith("✅")
-        for kol in ["Entry", "Stop Loss", "Target", "Target 1R", "RR"]:
+        for kol in ["Entry", "Stop Loss", "Target", "Target 1R", "Target 1.5R", "RR"]:
             assert lv.iloc[0][kol] == pytest.approx(cand.iloc[0][kol])
 
     def test_ihsg_lemah_tampil_pause_bukan_lolos(self):

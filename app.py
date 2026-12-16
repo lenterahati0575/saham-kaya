@@ -456,7 +456,7 @@ with st.sidebar:
     # filesystem saat runtime) supaya bisa dipastikan 100% apakah app benar2 menjalankan
     # kode ini atau bukan, tanpa tebak-tebakan lagi lain kali ada laporan serupa - UPDATE
     # string ini setiap kali push signifikan.
-    st.caption("🔖 Versi kode: 2026-12-11c-centang-dikembalikan")
+    st.caption("🔖 Versi kode: 2026-12-16b-target-1.5R")
     session = get_market_session()
     st.markdown(f"""<div style="background:{session['color']};border-radius:10px;padding:12px;margin-bottom:12px;text-align:center;border:1px solid rgba(255,255,255,0.1);"><div style="font-size:11px;color:rgba(255,255,255,0.7);">MARKET SESSION</div><div style="font-size:16px;font-weight:700;color:#fff;margin:4px 0;">{session['session']}</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">{session['desc']}</div></div>""", unsafe_allow_html=True)
     if session['next_open'] and session['countdown'] > 0:
@@ -805,7 +805,7 @@ with t_kandidat:
             # apa pun. TIDAK PERLU digabung ulang - `picks` SUDAH punya nilai yang identik
             # langsung dari `table` (build_trade_candidates() sendiri MEMBACA nilai ini dari
             # `table` yang sama, jadi nilainya pasti sama, redundan kalau digabung lagi).
-            kolom_merge = ["Kode", "Tipe", "RR", "Entry", "Target", "Target 1R", "Stop Loss", "Risiko %", "Hari Likuid (20h)"]
+            kolom_merge = ["Kode", "Tipe", "RR", "Entry", "Target", "Target 1R", "Target 1.5R", "Stop Loss", "Risiko %", "Hari Likuid (20h)"]
             picks = picks.merge(cands_valid[kolom_merge], on="Kode", how="inner")
         else:
             picks = picks.iloc[0:0]
@@ -868,7 +868,7 @@ with t_kandidat:
         kolom_sl_ref = f"SL {sl_ref_pct:g}%"
         if "Entry" in show.columns:
             show[kolom_sl_ref] = (picks["Entry"] * (1 - sl_ref_pct / 100))
-        for col in ["RR", "Entry", "Target", "Target 1R", "Stop Loss", kolom_sl_ref]:
+        for col in ["RR", "Entry", "Target", "Target 1R", "Target 1.5R", "Stop Loss", kolom_sl_ref]:
             if col in show.columns:
                 if col == "RR":
                     show[col] = show[col].map(lambda x: f"{x:.2f}x" if pd.notnull(x) and x > 0 else "-")
@@ -877,7 +877,7 @@ with t_kandidat:
         # "Tipe" (selalu sama) & "Harga" (= Entry dibulatkan) tidak ditampilkan - redundan.
         kolom_tampil = [
             "Kode", "Nama", "Signal", "Score",
-            "RR", "Risiko %", "Entry", "Tanggal Harga", "Target", "Target 1R", "Stop Loss", kolom_sl_ref,
+            "RR", "Risiko %", "Entry", "Tanggal Harga", "Target", "Target 1R", "Target 1.5R", "Stop Loss", kolom_sl_ref,
             "Rekomendasi", "Confidence", "Quality", "Quality Score", "Trend", "Smart Money", "Momentum",
             "Perubahan %", "Naik dari Open %", "Volume Ratio", "Value Traded (Rp)", "Hari Likuid (20h)", "Status Breakout",
             # Momentum 5 Hari dipindah ke PALING AKHIR (saran user) - relatif jarang
@@ -936,6 +936,13 @@ with t_kandidat:
                        "kemungkinan besar likuiditasnya 'meledak sewaktu-waktu' - lebih sulit keluar "
                        "posisi nanti. INFO saja, bukan filter (belum cukup bukti utk jadi aturan keras) "
                        "- nilai sendiri sebelum beli.")
+        st.caption("🎯 **Rencana keluar (hasil uji historis, bukan saran investasi):** jual SEPARUH di **Target 1R** atau **Target 1.5R**, lalu geser stop sisanya "
+                   "ke harga Entry dan ikuti low 5 hari. Di 1R: menang 55%, rata-rata +2,97% per transaksi. Di 1.5R: menang 49%, rata-rata +3,32% "
+                   "(selisih kecil dibanding ketidakpastiannya). Makin jauh target, makin besar rata-rata tetapi makin sering kalah. Rumus: 1R = Entry + 1x risiko "
+                   "(jarak Entry ke Stop Loss), 1.5R = Entry + 1,5x risiko.")
+        st.caption("↕ **Urutan tabel = RR tertinggi dulu, hanya untuk kemudahan baca, BUKAN peringkat peluang menang.** Uji historis (2.666 sinyal): "
+                   "RR/Score belum terbukti memilih yang lebih sering menang. Memilih 3 teratas per hari menurut RR selisihnya +1,9 poin dengan selang -0,9 s.d. +4,3 "
+                   "(tidak signifikan). Semua saham yang lolos saringan peluangnya mirip; keunggulannya ada di saringannya, bukan di urutannya.")
         st.dataframe(styler, use_container_width=True, hide_index=True, height=460, key="df_kandidat_final")
         st.download_button("⬇️ Download Excel", to_excel_bytes(show[kolom_tampil]), file_name=f"kandidat_{datetime.now().strftime('%Y%m%d')}.xlsx", mime=XLSX_MIME)
         overlay_fundamental_arb(picks, "Kode", "Entry", "kandidat")
@@ -1188,21 +1195,22 @@ with t_semua:
                                require_minervini_position=filter_minervini, regime_wajib=filter_market)
     if not level_semua.empty:
         lv = level_semua.drop(columns=["Lolos"]).copy()
-        for kol in ["Entry", "Stop Loss", "Target 1R", "Target"]:
+        for kol in ["Entry", "Stop Loss", "Target 1R", "Target 1.5R", "Target"]:
             lv[kol] = lv[kol].map(lambda x: f"Rp{x:,.0f}" if pd.notnull(x) and x > 0 else "-")
         lv["RR"] = lv["RR"].map(lambda x: f"{x:.2f}x" if pd.notnull(x) else "-")
         lv["Risiko %"] = lv["Risiko %"].map(lambda x: f"{x:.1f}%" if pd.notnull(x) else "-")
         view_display = view_display.merge(lv, on="Kode", how="left")
-        for kol in ["Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %", "Status Kandidat"]:
+        for kol in ["Entry", "Stop Loss", "Target 1R", "Target 1.5R", "Target", "RR", "Risiko %", "Status Kandidat"]:
             view_display[kol] = view_display[kol].fillna("-")
-    kolom_tampil2 = ["Kode", "Nama", "Signal", "Score", "Status Kandidat", "Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %",
+    kolom_tampil2 = ["Kode", "Nama", "Signal", "Score", "Status Kandidat", "Entry", "Stop Loss", "Target 1R", "Target 1.5R", "Target", "RR", "Risiko %",
                      "Quality", "Quality Score", "Trend", "Smart Money", "Momentum", "Harga", "Tanggal Harga", "Perubahan %", "Volume Ratio", "Value Traded (Rp)", "Status Breakout", "Layak Likuiditas"]
     kolom_tampil2.insert(2, "Sektor")
     kolom_tampil2 = [col for col in kolom_tampil2 if col in view_display.columns]
     dataframe_with_chart(view_display[kolom_tampil2], kode_col="Kode", height=520, key="df_semua")
     st.caption(f"Menampilkan {len(view)} dari {len(table)} saham")
     st.caption("💡 Entry / Stop Loss / Target ditampilkan untuk SEMUA sinyal BUY dan STRONG BUY dengan rumus yang sama seperti tab Kandidat "
-               "(Entry = harga sekarang, SL = paling ketat dari Donchian Low / MA20 / -10%, Target 1R = Entry + 1x risiko, Target = proyeksi lebar channel). "
+               "(Entry = harga sekarang, SL = paling ketat dari Donchian Low / MA20 / -10%, Target 1R = Entry + 1x risiko, Target 1.5R = Entry + 1,5x risiko, Target = proyeksi lebar channel). "
+               "Urutan tabel ini mengikuti Score dan BUKAN peringkat peluang menang: Score tidak terbukti memprediksi hasil (uji 2.666 sinyal: selisih kuartil atas-bawah -0,9 poin, tidak signifikan). "
                "**Hanya baris ✅ yang lolos saringan hasil uji historis.** Sinyal tanpa saringan rata-rata tidak lebih baik dari saham acak "
                "(swing bersih sekitar -0,75% per transaksi, sedangkan yang lolos saringan baru sekitar +3,5%), jadi level pada baris ❌ / ⏸ hanya referensi, "
                "bukan sinyal beli. Hasil uji historis, bukan saran investasi.")

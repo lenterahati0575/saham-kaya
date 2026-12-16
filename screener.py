@@ -1143,6 +1143,7 @@ def build_trade_candidates(table: pd.DataFrame, price_data: dict, lookback: int,
             "Saham": kode, "RR": round(rr, 2), "Entry": round(entry, 0),
             "Target": round(target, 0), "Stop Loss": round(sl, 0),
             "Target 1R": round(entry + risk, 0),
+            "Target 1.5R": round(entry + 1.5 * risk, 0),     # ditambah 2026-12-16 (permintaan user)
             "Score": int(r["Score"]), "Nilai Transaksi": r["Value Traded (Rp)"],
             "Hari Likuid (20h)": _hitung_hari_likuid(df, DEFAULT_PARAMS["min_value_traded"]),
             "Chart": tradingview_url(kode),
@@ -1194,8 +1195,9 @@ def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: f
     tidak membuat baris gagal (sama dgn build_trade_candidates()), TETAPI kalau saham itu sebenarnya
     gagal syarat tsb, status memuat catatan "seharusnya gagal: ..." supaya alasannya tetap terlihat
     (2026-12-11, user ingin tetap bisa mengamati/mempelajari dgn centang dimatikan).
-    Kolom hasil: Kode, Entry, Stop Loss, Target 1R, Target, RR, Risiko %, Lolos (bool), Status Kandidat."""
-    cols = ["Kode", "Entry", "Stop Loss", "Target 1R", "Target", "RR", "Risiko %", "Lolos", "Status Kandidat"]
+    Target 1.5R = Entry + 1,5x risiko (2026-12-16). Kolom hasil: Kode, Entry, Stop Loss, Target 1R, Target 1.5R, Target, RR, Risiko %,
+    Lolos (bool), Status Kandidat."""
+    cols = ["Kode", "Entry", "Stop Loss", "Target 1R", "Target 1.5R", "Target", "RR", "Risiko %", "Lolos", "Status Kandidat"]
     rows = []
     picks = table[table["Signal"].isin(signal_filter)]
     for _, r in picks.iterrows():
@@ -1272,6 +1274,7 @@ def level_sinyal(table: pd.DataFrame, price_data: dict, lookback: int, min_rr: f
             "Kode": kode, "Entry": round(entry, 0),
             "Stop Loss": round(sl, 0) if sl is not None else np.nan,
             "Target 1R": round(entry + risk, 0) if risk is not None and risk > 0 else np.nan,
+            "Target 1.5R": round(entry + 1.5 * risk, 0) if risk is not None and risk > 0 else np.nan,
             "Target": round(target, 0) if target is not None else np.nan,
             "RR": round(rr, 2) if rr is not None else np.nan,
             "Risiko %": round(risk / entry * 100, 1) if risk is not None and risk > 0 else np.nan,
